@@ -1,0 +1,13 @@
+.search {
+  min-width: 220px;
+  min-height: 36px;
+  padding: 0 var(--sp-3);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface);
+  color: var(--text);
+  font: inherit;
+  font-size: var(--fs-md);
+  box-sizing: border-box;
+}
+.search:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }

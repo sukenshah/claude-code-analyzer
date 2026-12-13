@@ -1,0 +1,16 @@
+.stack { display: flex; flex-direction: column; gap: var(--sp-4); }
+.link { color: var(--accent); text-decoration: none; }
+.link:hover { text-decoration: underline; }
+.muted { color: var(--muted); }
+.sub { display: block; font-size: var(--fs-xs); color: var(--muted); }
+.chips { display: flex; flex-wrap: wrap; gap: var(--sp-2); }
+.chip { display: inline-flex; align-items: center; gap: var(--sp-2); padding: var(--sp-1) var(--sp-3); border: 1px solid var(--border); border-radius: var(--radius-pill); background: var(--surface); font-size: var(--fs-sm); color: var(--text2); font-variant-numeric: tabular-nums; }
+.chipValue { color: var(--text); font-weight: var(--fw-semibold); }
+.feed { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--sp-3); }
+.feedItem { padding-top: var(--sp-3); border-top: 1px solid var(--border); }
+.feedItem:first-child { padding-top: 0; border-top: 0; }
+.feedHead { display: flex; flex-wrap: wrap; gap: var(--sp-2); align-items: center; margin-bottom: var(--sp-1); }
+.feedDetail { margin: 0; font-size: var(--fs-sm); color: var(--text2); line-height: 1.5; }
+.method { font-size: var(--fs-sm); color: var(--text2); line-height: 1.55; margin: 0 0 var(--sp-3); }
+.formula { font-family: var(--mono); font-size: var(--fs-sm); background: var(--surface2); border-radius: var(--radius-sm); padding: var(--sp-2) var(--sp-3); margin: 0 0 var(--sp-3); overflow-x: auto; }
+.toggle { font: inherit; font-size: var(--fs-sm); color: var(--accent); background: none; border: 0; padding: 0; cursor: pointer; }

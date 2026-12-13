@@ -21,3 +21,7 @@ export { DataTable, tableStyles } from "./DataTable";
 export type { Column } from "./DataTable";
 export { Segmented } from "./Segmented";
 export { ThemeToggle } from "./ThemeToggle";
+export { Prose } from "./Prose";
+export { SearchInput } from "./SearchInput";
+export type { SearchInputProps } from "./SearchInput";
+export { Callout } from "./Callout";

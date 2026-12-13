@@ -3,8 +3,7 @@ import { join } from "path";
 import { homedir } from "os";
 import Link from "next/link";
 import { renderMarkdown } from "@/lib/markdown";
-import { PageHeader, Card, EmptyState } from "@/components/ui";
-import prose from "./Prose.module.css";
+import { PageHeader, Card, EmptyState, Prose } from "@/components/ui";
 import s from "./PlansView.module.css";
 
 interface PlanFile { name: string; size: number; mtime: Date }
@@ -97,7 +96,7 @@ export function PlansView({ selected }: { selected?: string }) {
                   </div>
                 )}
               </Card>
-              <Card><article className={prose.prose} dangerouslySetInnerHTML={{ __html: html }} /></Card>
+              <Card><Prose as="article" html={html} /></Card>
             </>
           )}
         </div>

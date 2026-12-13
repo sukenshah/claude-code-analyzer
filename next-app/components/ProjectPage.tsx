@@ -5,7 +5,7 @@ import { useParams } from "next/navigation";
 import Link from "next/link";
 import { api, fmtCost, fmtTokens } from "@/lib/api";
 import type { ProjectDetail, ClaudeMdFile, SessionSummary, ProjectMemory, ProjectInstructionLoads } from "@/lib/types";
-import { PageHeader, Tabs, useActiveTab, KpiRow, KpiCard, Card, DataTable, ShareBar, Badge, EmptyState, Skeleton, type TabDef, type Column } from "@/components/ui";
+import { PageHeader, SearchInput, Tabs, useActiveTab, KpiRow, KpiCard, Card, DataTable, ShareBar, Badge, EmptyState, Skeleton, type TabDef, type Column } from "@/components/ui";
 import { TokenBar } from "./TokenBar";
 import { usePagination, Pagination } from "./Pagination";
 import { MemoryExplorer } from "./MemoryExplorer";
@@ -124,7 +124,7 @@ export function ProjectPage() {
               {(["date", "cost", "tokens"] as const).map((k) => (
                 <button key={k} type="button" aria-pressed={sort === k} className={`${s.chip} ${sort === k ? s.chipOn : ""}`} onClick={() => setSort(k)}>{k.charAt(0).toUpperCase() + k.slice(1)}</button>
               ))}
-              <input className={s.search} type="search" placeholder="Search sessions…" aria-label="Search sessions" value={search} onChange={(e) => setSearch(e.target.value)} />
+              <SearchInput className={s.search} placeholder="Search sessions…" aria-label="Search sessions" value={search} onChange={setSearch} />
             </div>
             <DataTable columns={columns} rows={paged} rowKey={(x) => x.sessionId} caption="Sessions" empty={<EmptyState compact title="No sessions match">Try a different search.</EmptyState>} />
             <Pagination page={page} total={total} onChange={setPage} />

@@ -1,8 +1,7 @@
 import { readFileSync } from "fs";
 import { join } from "path";
 import { renderMarkdown } from "@/lib/markdown";
-import { PageHeader, Card, tableStyles as t } from "@/components/ui";
-import prose from "@/components/plans/Prose.module.css";
+import { PageHeader, Card, Prose, tableStyles as t } from "@/components/ui";
 import { Glossary, type GlossaryTerm } from "./Glossary";
 import s from "./InfoView.module.css";
 
@@ -85,7 +84,7 @@ export function InfoView() {
           {terms.length ? <Glossary terms={terms} /> : <p className={s.note}>No glossary found in CLAUDE.md.</p>}
         </Card>
         <Card title="README">
-          <div className={`${prose.prose} ${s.reading}`} dangerouslySetInnerHTML={{ __html: readme ? renderMarkdown(readme) : "<p>README not found.</p>" }} />
+          <Prose className={s.reading} html={readme ? renderMarkdown(readme) : "<p>README not found.</p>"} />
         </Card>
       </div>
     </>

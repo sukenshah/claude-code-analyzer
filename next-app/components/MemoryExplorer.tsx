@@ -3,8 +3,7 @@
 import { Fragment, useState } from "react";
 import Link from "next/link";
 import type { ProjectMemory, MemoryEntry } from "@/lib/types";
-import { Badge, KpiRow, KpiCard, type BadgeTone } from "@/components/ui";
-import prose from "./plans/Prose.module.css";
+import { Badge, KpiRow, KpiCard, Prose, SearchInput, type BadgeTone } from "@/components/ui";
 import s from "./MemoryExplorer.module.css";
 
 const TYPE_TONES: Record<string, BadgeTone> = {
@@ -109,7 +108,7 @@ export function MemoryExplorer({ memory }: { memory: ProjectMemory }) {
             {t} ({n})
           </button>
         ))}
-        <input className={s.search} type="search" placeholder="Search name or description…" aria-label="Search memories" value={query} onChange={(e) => setQuery(e.target.value)} />
+        <SearchInput className={s.search} placeholder="Search name or description…" aria-label="Search memories" value={query} onChange={setQuery} />
         {memory.indexes.length > 0 && (
           <button type="button" className={s.chip} onClick={() => setShowIndex((v) => !v)}>{showIndex ? "Hide index" : "Show index"}</button>
         )}
@@ -118,7 +117,7 @@ export function MemoryExplorer({ memory }: { memory: ProjectMemory }) {
       {showIndex && memory.indexes.map((i) => (
         <div key={i.relativePath} className={s.indexBlock}>
           <div className={s.note}><code>{i.relativePath}</code> · {i.entries.length} entries · ~{fmtK(i.estimatedTokens)} tokens</div>
-          <div className={prose.prose} dangerouslySetInnerHTML={{ __html: i.contentHtml }} />
+          <Prose html={i.contentHtml} />
         </div>
       ))}
 
@@ -184,7 +183,7 @@ function MemoryRow({ m, open, onToggle, onJump, bySlug }: {
                 ))}
               </div>
             )}
-            <div className={prose.prose} dangerouslySetInnerHTML={{ __html: m.bodyHtml }} />
+            <Prose html={m.bodyHtml} />
           </td>
         </tr>
       )}

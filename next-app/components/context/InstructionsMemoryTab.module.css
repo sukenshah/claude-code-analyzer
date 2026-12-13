@@ -1,0 +1,7 @@
+.select { font: inherit; font-size: var(--fs-sm); color: var(--text); background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); padding: var(--sp-1) var(--sp-2); min-height: 36px; max-width: 280px; }
+.link { color: var(--accent); text-decoration: none; }
+.link:hover { text-decoration: underline; }
+.muted { color: var(--muted); }
+.stack { display: flex; flex-direction: column; gap: var(--sp-4); }
+.rowBtn { font: inherit; color: var(--accent); background: none; border: 0; padding: 0; cursor: pointer; text-align: left; }
+.rowBtn:hover { text-decoration: underline; }

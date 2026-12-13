@@ -1,6 +1,7 @@
 "use client";
 
 import { useMemo, useState } from "react";
+import { SearchInput } from "@/components/ui";
 import s from "./Glossary.module.css";
 
 export interface GlossaryTerm { term: string; html: string; text: string }
@@ -18,7 +19,7 @@ export function Glossary({ terms }: { terms: GlossaryTerm[] }) {
 
   return (
     <div>
-      <input className={s.search} type="search" placeholder="Search glossary…" aria-label="Search glossary" value={q} onChange={(e) => setQ(e.target.value)} />
+      <SearchInput className={s.search} placeholder="Search glossary…" aria-label="Search glossary" value={q} onChange={setQ} />
       {shown.map((t, i) => {
         const isOpen = searching || open.has(t.term);
         return (

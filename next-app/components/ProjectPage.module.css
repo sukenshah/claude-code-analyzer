@@ -6,7 +6,7 @@
 .chip:hover { background: var(--surface2); }
 .chipOn { border-color: var(--accent); background: var(--accent-soft); color: var(--accent); font-weight: var(--fw-semibold); }
 .sep { color: var(--muted); font-size: var(--fs-sm); }
-.search { margin-left: auto; min-width: 220px; min-height: 36px; padding: 0 var(--sp-3); border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface); color: var(--text); font: inherit; font-size: var(--fs-md); }
+.search { margin-left: auto; }
 .link { color: var(--text); text-decoration: none; font-weight: var(--fw-medium); }
 .link:hover { color: var(--accent); text-decoration: underline; }
 .badges { display: flex; flex-wrap: wrap; gap: var(--sp-1); margin-top: var(--sp-1); }

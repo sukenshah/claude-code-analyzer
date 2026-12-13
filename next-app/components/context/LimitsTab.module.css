@@ -1,0 +1,16 @@
+.causes { display: grid; grid-template-columns: repeat(3, 1fr); gap: var(--sp-4); margin: 0; padding: 0; list-style: none; }
+.cause { padding: var(--sp-3) var(--sp-4); border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface2); }
+.causeTitle { font-weight: var(--fw-semibold); color: var(--text); font-size: var(--fs-md); margin-bottom: var(--sp-1); }
+.causeText { font-size: var(--fs-sm); color: var(--text2); line-height: 1.5; margin: 0; }
+.link { color: var(--accent); text-decoration: none; }
+.link:hover { text-decoration: underline; }
+.muted { color: var(--muted); }
+.bad { color: var(--bad); font-weight: var(--fw-semibold); }
+.stack { display: flex; flex-direction: column; gap: var(--sp-4); }
+.note { margin: var(--sp-3) 0 0; font-size: var(--fs-sm); color: var(--muted); line-height: 1.5; }
+.diverge { position: relative; display: block; width: 100%; min-width: 160px; height: 10px; background: var(--surface2); border-radius: var(--radius-pill); }
+.axis { position: absolute; left: 50%; top: -2px; bottom: -2px; width: 1px; background: var(--border); }
+.barLow, .barHigh { position: absolute; top: 0; height: 100%; display: block; }
+.barLow { right: 50%; background: var(--accent); border-radius: var(--radius-pill) 0 0 var(--radius-pill); }
+.barHigh { left: 50%; background: var(--warn); border-radius: 0 var(--radius-pill) var(--radius-pill) 0; }
+@media (max-width: 800px) { .causes { grid-template-columns: 1fr; } }

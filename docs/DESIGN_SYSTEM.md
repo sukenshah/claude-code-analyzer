@@ -13,7 +13,7 @@ sidebar, KPI cards up top, then a 12-column grid of cards. This file is the cont
 1. **No hex, rgb or named colours in components.** Use `var(--token)`. Charts too (SVG: set colours via
    `style={{ fill: "var(--m1)" }}` or a CSS module class; presentation attributes do not resolve `var()` everywhere).
 2. **One CSS module per component** (`Foo.tsx` + `Foo.module.css`). Do not add classes to `globals.css`; it holds
-   tokens, resets and legacy classes for un-migrated pages only.
+   tokens, resets and the few legacy rules still used by `LongTermHistory` and `ConfigBanner` (marked in the file).
 3. **Numbers are tabular** (`font-variant-numeric: tabular-nums`) and right-aligned in tables (`numeric` column).
 4. **Minimum text size is 12px** (`--fs-xs`). No 9–11px labels. Body 14px.
 5. **Spacing and radius from tokens** (`--sp-*`, `--radius*`), not ad-hoc px where a token fits.
@@ -174,6 +174,17 @@ Numeric columns are right-aligned tabular. For hand-written tables use `tableSty
 
 ### Skeleton
 `width?`, `height?`, `lines?` (stacked text lines), `radius?`. Pulses; static under reduced motion.
+
+### Prose
+`<Prose html={renderMarkdown(md)} as="article" className? />` styles rendered markdown/HTML (plans, README, memory bodies):
+headings, lists, code, tables, quotes. `html` must already be sanitised (`renderMarkdown`). Do not import `Prose.module.css` directly.
+
+### SearchInput
+`<SearchInput value onChange(value) placeholder? aria-label? className? />`: 36px search field with token colours and an accent focus ring.
+Layout (margin-left:auto, width:100%) goes on `className` from the caller's module.
+
+### Callout
+`<Callout tone="info" | "warn" | "bad" | "good" title?>…</Callout>`: tinted note with a left rule (tips, small-sample banners).
 
 ### Segmented, ThemeToggle
 `Segmented<V>`: `options: { value, label, ariaLabel? }[]`, `value`, `onChange`, `aria-label`, `size?: "md" | "small"`
