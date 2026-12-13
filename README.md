@@ -1,192 +1,217 @@
-# Claude Code: Analyzer
+# Claude Code Analyzer
 
-A local web app that parses Claude Code JSONL session logs to show token usage and cost broken down by session, turn, and project.
+**See where your Claude Code tokens and dollars actually go: per session, per prompt, per project. 100% local.**
 
-![License](https://img.shields.io/badge/license-MIT-blue.svg)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
+![Node >=20](https://img.shields.io/badge/node-%3E%3D20-339933.svg)
+![Runs locally](https://img.shields.io/badge/runs-locally-success.svg)
+![MCP server](https://img.shields.io/badge/MCP-server-8A2BE2.svg)
 
-## Overview
+<p align="center">
+  <img src="docs/screenshots/overview.png" width="49%" alt="Overview, light theme">
+  <img src="docs/screenshots/overview-dark.png" width="49%" alt="Overview, dark theme">
+</p>
 
-### Motivation
+<sub>Screenshots use synthetic demo data.</sub>
 
-Claude Code is a powerful AI coding assistant, but it gives you little built-in visibility into how much you're spending or which projects and sessions are consuming the most tokens during development. If you use Claude Code heavily across multiple projects especially with long agentic sessions, subagents, and tool calls, costs can accumulate quickly and opaquely.
-
-Claude Code Analyzer was built to bring useful insights hidden into claude's local project and session files in user friendly console. The goal is to give developers a clear, honest picture of their Claude Code usage: what it costs, where the tokens are going, and how efficiently the prompt cache is working, without sending any data anywhere outside your workstation.
-
-### Benefits
-
-- **Understand your spend** — see total cost broken down by project, session, and individual turn so you know exactly where your budget is going.
-- **Identify expensive sessions** — quickly surface sessions with high token counts, repeated limit hits, or poor cache efficiency.
-- **Track trends over time** — daily cost charts and forecasting help you spot usage spikes before they become bill surprises.
-- **Optimize caching** — cache hit rate stats show how effectively Anthropic's prompt cache is reducing your input costs.
-- **Debug sessions** — the full message timeline with tool calls, command outputs, hook results, and system events lets you replay exactly what happened in any session.
-- **Query from within Claude** — the built-in MCP server lets you ask Claude Code itself for a cost summary without leaving your terminal.
-
-### Local-only and private by design
-
-**Your session data never leaves your machine.** Claude Code Analyzer reads JSONL log files directly from `~/.claude/projects/` on your local filesystem. The Next.js app runs entirely locally — there are no cloud services, no telemetry, no accounts, and no network requests to any external server.
-
-This means:
-
-- **Works offline** — fully functional without an internet connection. Once installed, no network access is required.
-- **No data sharing** — your prompts, code, tool outputs, and cost data stay on your machine.
-- **No authentication** — nothing to sign up for or log into.
-- **Auditable** — all parsing and cost calculation logic is open source and runs locally in your Node.js process.
-
-## Screenshots
-
-**Dashboard** — project overview with cost breakdown and forecasting
-
-![Dashboard](docs/Dashboard.png)
-
-**Project** — session list with token usage and cache efficiency
-
-![Project](docs/Project.png)
-
-**Session** — full message timeline with tool calls and per-turn cost
-
-![Session](docs/Session.png)
-
-## Features
-
-- Per-project and per-session token usage with cost breakdown
-- Turn-level message viewer with tool calls, hook results, and system caveats
-- Cache efficiency stats (cache read vs. write tokens)
-- Cost forecasting (weekly / monthly projection)
-- Active session monitor showing currently running Claude Code sessions
-- MCP server for querying usage data directly from any Claude Code session
-- `/usage-report` skill for a one-command cost summary
-
-### Context Limit Report
-
-Surfaces which projects and sessions hit Claude's context window limit most often. Useful for identifying workflows that routinely exhaust the context window — a signal to break sessions up, use compaction, or restructure prompts. Shows per-project and per-session limit hit counts with direct links to the offending sessions.
-
-![Context Limit Report](docs/ContextLimitReport.png)
-
-### Compaction Report
-
-Shows where Claude Code's automatic context compaction is firing and what it costs you. Tracks total compaction events per project, average tokens lost per compaction, and compares the cost of compacted vs. clean sessions side-by-side. Helps you decide whether compaction is saving money or whether sessions are just too long.
-
-![Compaction Report](docs/CompactionReport.png)
-
-### Auto Memory per project
-
-Each project page now shows the contents of Claude Code's auto memory for that project (`~/.claude/projects/<key>/memory/MEMORY.md`). Auto memory is the set of notes Claude writes itself across sessions — build commands, debugging insights, architecture notes, and preferences it discovers. Surfacing it here lets you audit what Claude has learned and spot entries that may be outdated or incorrect.
-
-### MCP Tool Usage per project
-
-Each project page includes a breakdown of MCP tool calls made across all sessions. Shows tool name, which MCP server it belongs to, total call count, and relative share. Useful for identifying high-frequency external tool calls that add latency or carry third-party API costs.
-
-![MCP Tool Usage](docs/MCPToolUsage.png)
-
-## Architecture
-
-![Architecture](docs/architecture.svg)
-[Edit architecture diagram](docs/architecture.excalidraw) — open with [Excalidraw](https://excalidraw.com) (File → Open) or the VS Code Excalidraw extension.
-
-### Package overview
-
-| Package | Description |
-|---|---|
-| `packages/analyzer` | Core library: scans `~/.claude/projects/`, parses JSONL, computes costs, caches results in SQLite |
-| `packages/mcp` | MCP server exposing 6 query tools over stdio transport |
-| `next-app` | Next.js app (port 3000) — API route handlers + React UI (dashboard, project, and session views) |
-
-### Data flow
-
-1. **Scan** — `scanner.ts` walks `~/.claude/projects/` and returns all `.jsonl` file paths with their project key and session ID.
-2. **Cache check** — `cache.ts` skips files whose `mtime` and `size` haven't changed since last parse.
-3. **Parse** — `parser.ts` reads each JSONL line, extracts `usage` blocks from assistant turns, and records token counts per model.
-4. **Cost** — `cost.ts` maps model names to per-token prices and computes a dollar cost for each turn.
-5. **Aggregate** — `aggregator.ts` groups turns into sessions and projects, computing totals and metadata.
-6. **Serve** — Next.js route handlers load the aggregated result on first request (held in an in-memory singleton) and expose REST endpoints under `/api/*`; the React client components fetch from these endpoints.
-
-## Requirements
-
-- Node.js 18+
-- Claude Code installed with sessions in `~/.claude/projects/`
-
-## Getting started
+## Try it in 30 seconds
 
 ```bash
-# Clone and install
-git clone https://github.com/your-username/claude-code-analyzer.git
+git clone https://github.com/sukenshah/claude-code-analyzer.git
 cd claude-code-analyzer
 npm install
-
-# Build all packages
-npm run build
-
-# Start the app (single command)
-npm run dev
-# → http://localhost:3737
+npm run demo
 ```
 
-## MCP server (Claude Code — stdio)
+Open <http://localhost:3738>. The demo generates synthetic Claude Code logs into `.demo/` and serves the app against them. It never touches your real `~/.claude`.
 
-The analyzer exposes an MCP server for querying usage data from within any Claude Code session.
-
-### In this project
-
-Copy `.mcp.json.example` to `.mcp.json` and replace `<REPO_PATH>` with the absolute path to this repo:
+### Point it at your own logs
 
 ```bash
-cp .mcp.json.example .mcp.json
-# Edit .mcp.json and set the correct path
+npm run dev
 ```
 
-### From another project
+Open <http://localhost:3737>. It reads `~/.claude/projects/` (read-only). The first scan shows a progress splash; later runs only re-parse files that changed.
 
-Add to that project's `.mcp.json`:
+## Questions it answers
+
+- **Which prompt cost me $12?** Per-prompt cost, with the turns, tool calls and subagents behind it. See [Session story](#session-story) and the session page.
+- **Are my subagents worth it?** Spend share, cost by agent type, requested vs actual model. See [Agents & Automation](#agents--automation).
+- **Why do I keep hitting the context limit?** Compaction frequency, tokens lost, CLAUDE.md overhead, memory size. See [Context & Memory](#context--memory).
+- **When do I burn the most?** Daily burn, week-over-week, projected month, hour-of-day patterns. See [Spend](#spend) and [Time & Activity](#time--activity).
+- **How far is my cost from what Claude Code reports?** Per-model and per-session reconciliation. See [FAQ](#faq).
+- **Which skills and plugins pay for themselves?** Invocations, prompt cost, listing overhead, listed-but-never-used. See [Agents & Automation](#agents--automation).
+- **What did I actually type last Tuesday?** Search your whole prompt history, each hit linked to its session and cost. See [Prompt history](#prompt-history).
+- **Is the cache doing its job?** Cache hit rate, cache-miss waste, thinking drops that force rebuilds. See [Overview](#overview).
+
+## Feature tour
+
+### Overview
+
+Total spend, tokens, cache efficiency, cost by project and model, burn rate, and a cross-model "what if this ran on another model" simulator.
+
+![Overview](docs/screenshots/overview.png)
+
+### Spend
+
+Where the money went: by project, model, effort level, and context size, plus the trend and forecast.
+
+![Spend](docs/screenshots/spend.png)
+
+### Time & Activity
+
+When you work, how long Claude takes (thinking vs tool time vs streaming), turn cadence and turn durations.
+
+![Time & Activity](docs/screenshots/time.png)
+
+### Agents & Automation
+
+Subagent cost share and model mismatches, background and scheduled tasks, skill and plugin ROI, hooks and permission modes.
+
+![Agents & Automation](docs/screenshots/agents.png)
+
+### Context & Memory
+
+Compaction events (idle vs mid-work, rebuild cost), context-limit hits, instruction files loaded per session, and auto-memory health.
+
+![Context & Memory](docs/screenshots/context.png)
+
+### Quality & Output
+
+Success rate, friction, helpfulness, and productivity ROI: $ per commit, per file, per 100 lines.
+
+![Quality & Output](docs/screenshots/quality.png)
+
+<details>
+<summary><b>Prompt history</b>: search everything you typed</summary>
+
+<a name="prompt-history"></a>
+
+Text or regex search over `history.jsonl`, filtered by project and date. Each hit links to its session and, when it can be matched, to the cost of that prompt.
+
+![Prompt history](docs/screenshots/history.png)
+
+</details>
+
+<details>
+<summary><b>Session story</b>: one session as a timeline</summary>
+
+<a name="session-story"></a>
+
+Recaps, titles, compactions, resumes and each prompt in order, with per-turn tokens and cost.
+
+![Session story](docs/screenshots/session.png)
+
+</details>
+
+<details>
+<summary><b>Plans</b>: read the plan files Claude wrote</summary>
+
+Browse the plan files in `~/.claude/plans` without leaving the app.
+
+![Plans](docs/screenshots/plans.png)
+
+</details>
+
+## Ask Claude about your usage
+
+The same analytics are exposed as an MCP server (stdio), so Claude Code can answer cost questions itself. Build it, then register it in a project's `.mcp.json`:
+
+```bash
+npm run build:mcp
+```
 
 ```json
 {
   "mcpServers": {
     "usage-analyzer": {
       "command": "node",
-      "args": ["/absolute/path/to/claude-code-analyzer/packages/mcp/dist/index.js"]
+      "args": ["<PATH_TO>/claude-code-analyzer/packages/mcp/dist/index.js"]
     }
   }
 }
 ```
 
-### Sample prompts (Claude Code)
+This repo already ships a `.mcp.json`, so the tools are available when you work inside it.
 
-Ask these in any Claude Code session with the MCP configured:
+| Group | Tools |
+| --- | --- |
+| Spend | `get_usage_summary`, `get_project_breakdown`, `get_spend_trend`, `get_model_breakdown`, `get_long_term_history`, `get_cost_reconciliation` |
+| Sessions | `get_session_list`, `get_session_detail`, `get_active_sessions`, `search_prompt_history` |
+| Context | `get_compaction_stats`, `get_context_limit_stats`, `get_memory_overview` |
+| Efficiency | `get_efficiency_insights`, `get_api_request_stats`, `get_code_churn` |
+| Agents and automation | `get_subagent_analytics`, `get_skill_analytics`, `get_background_tasks`, `get_artifact_analytics` |
+| Quality and ROI | `get_session_quality`, `get_productivity_roi` |
+| Maintenance | `refresh_cache` |
+
+Try asking:
+
+- "What did I spend this week, and which project drove it?"
+- "Show my five most expensive prompts and why they cost so much."
+- "Are any of my subagents running a different model than I asked for?"
+- "Which skills did I never invoke, and what do they cost me in context?"
+
+For a one-command report, run the `/usage-report` skill (in `.claude/skills/usage-report`) from any session that has the `usage-analyzer` MCP configured.
+
+## Privacy
+
+- Everything runs on your machine. No telemetry, no accounts, no outbound requests.
+- `~/.claude` is read-only. The analyzer never writes to it.
+- The only thing it writes is its cache at `~/.claude-analyzer/cache.db`.
+- The server accepts localhost only, with Host and Origin checks against DNS rebinding and cross-site requests.
+- Demo data is synthetic.
+
+## How it works
 
 ```
-How much have I spent on Claude Code this week?
-```
-```
-Show me my most expensive projects over the last 30 days.
-```
-```
-Which session cost the most yesterday? Break down its token usage.
-```
-```
-What's my projected monthly Claude Code bill at my current usage rate?
-```
-```
-How efficient is my prompt cache? Show cache hit rate by project.
+~/.claude/projects/*.jsonl  ->  packages/analyzer (parser + SQLite cache)  ->  next-app (UI + API, :3737)
+                                                                          \->  packages/mcp (MCP server, stdio)
 ```
 
-### Available MCP tools
+The parser turns each JSONL log into turns, prompts and session metadata, prices them from a local pricing table, and caches the result keyed by file mtime and size, so only changed files are re-parsed. The web app and the MCP server share the same analyzer package.
 
-| Tool | Description |
-|---|---|
-| `get_usage_summary` | Total tokens + cost, filterable by project and days |
-| `get_project_breakdown` | All projects ranked by cost / tokens / sessions |
-| `get_session_list` | Sessions for a project |
-| `get_session_detail` | Per-turn breakdown for a session |
-| `get_cost_forecast` | Projected weekly / monthly cost |
-| `refresh_cache` | Re-scan JSONL files |
+See [docs/DESIGN_SYSTEM.md](docs/DESIGN_SYSTEM.md), [docs/ROADMAP.md](docs/ROADMAP.md) and [docs/UX_AUDIT.md](docs/UX_AUDIT.md).
 
-## `/usage-report` skill
+## Configuration
 
-Once the MCP server is configured, invoke `/usage-report` in any Claude Code session to get a formatted cost summary for the current project.
+All optional; defaults point at your real `~/.claude`.
 
-## Cache
+| Variable | Purpose |
+| --- | --- |
+| `CLAUDE_HOME_DIR` | Claude Code home (default `~/.claude`) |
+| `CLAUDE_DATA_DIR` | Session logs directory (default `<home>/projects`) |
+| `CLAUDE_HISTORY_FILE` | Prompt history file (default `<home>/history.jsonl`) |
+| `CLAUDE_JOBS_DIR` | Scheduled jobs directory |
+| `CLAUDE_SESSIONS_DIR` | Live session registry directory |
+| `CLAUDE_STATS_CACHE_FILE` | Claude Code `stats-cache.json` |
+| `CLAUDE_ANALYZER_CACHE_DIR` | Where the SQLite cache lives (default `~/.claude-analyzer`) |
+| `NEXT_DIST_DIR` | Next.js build output directory |
+| `CLAUDE_ANALYZER_SCAN_DELAY_MS` | Artificial per-file scan delay, for testing the progress splash |
 
-Parsed data is cached at `~/.claude-analyzer/cache.db` (SQLite). Only files whose `mtime` or `size` has changed are re-parsed on subsequent runs. Use the **Refresh** button in the UI (or `POST /api/refresh`) to force a full re-scan.
+`PORT=4000 npm run demo` changes the demo port.
+
+## FAQ
+
+**How accurate is the cost?**
+Costs are computed from token usage in the logs and a pricing table (`packages/analyzer/src/cost.ts`). Expect a few percent difference from Claude Code's own figure: it reports per process and resets on resume, and any turns after a process's last flush (a still-running or crashed session) are an "unreported tail", not drift. The Cost reconciliation view and `get_cost_reconciliation` show both numbers per model and per session.
+
+**Why don't my numbers match the Anthropic console exactly?**
+Cache-write tiers (5-minute vs 1-hour), subagent attribution and rounding all differ slightly, and logs only cover what is still on disk.
+
+**Does it work on old logs?**
+Only as far back as your retained JSONL files. The stats cache can extend token counts (no cost) further back.
+
+## Contributing
+
+```bash
+npm install
+npm run build
+npm test -w packages/analyzer
+npm test -w packages/mcp
+(cd next-app && npx vitest run)
+```
+
+Roadmap and status live in [docs/ROADMAP.md](docs/ROADMAP.md).
 
 ## License
 
