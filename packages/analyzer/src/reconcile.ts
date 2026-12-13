@@ -135,11 +135,14 @@ export function reconcileSession(s: SessionRecord): SessionReconciliation | null
  * Compare our token-priced cost with Claude Code's self-reported cost, for sessions that
  * have cost-state records. Sessions without a report are counted but excluded from totals.
  */
+/** Default |drift| % above which a session/total is flagged. */
+export const DEFAULT_DRIFT_THRESHOLD_PCT = 5;
+
 export function buildCostReconciliation(
   sessions: Iterable<SessionRecord>,
   opts: { driftThresholdPct?: number } = {},
 ): CostReconciliation {
-  const driftThresholdPct = opts.driftThresholdPct ?? 5;
+  const driftThresholdPct = opts.driftThresholdPct ?? DEFAULT_DRIFT_THRESHOLD_PCT;
   const rows: SessionReconciliation[] = [];
   const computedByModel = new Map<string, number>();
   const reportedByModel = new Map<string, number>();

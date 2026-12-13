@@ -14,10 +14,10 @@ export type { TokenUsage, CostBreakdown, DailyStats, ScanEntry, ClaudeMdFile, Cl
 export { calculateCost, sumUsage, sumCost, formatCost, estimateCacheMissCost, getModelPricing, isKnownModel, simulateCost } from "./cost.js";
 export type { ModelPricing, CacheSplit } from "./cost.js";
 export { buildEfficiencyInsights, buildPermissionModeStats, buildCompactionQuality, POST_COMPACT_TURNS } from "./analytics.js";
-export { buildCostReconciliation, reconcileSession, isTurnReported, addReportedCost } from "./reconcile.js";
+export { DEFAULT_DRIFT_THRESHOLD_PCT, buildCostReconciliation, reconcileSession, isTurnReported, addReportedCost } from "./reconcile.js";
 export { buildSubagentInfos, buildSubagentAnalytics, readSubagentMeta, isModelMismatch } from "./subagents.js";
 export type { SubagentInfo, SubagentMetaFile, SubagentAnalytics } from "./subagents.js";
-export { filterSessions, promptCostsBySession } from "./prompt-cost.js";
+export { filterSessions, clipSessions, promptCostsBySession } from "./prompt-cost.js";
 export { buildSkillAnalytics } from "./skills.js";
 export type { SkillAnalytics, SkillRow, SkillPluginRow, SkillListingOverhead, UnusedSkillRow } from "./skills.js";
 export { buildBackgroundAnalytics, readScheduledJobs, resolveJobsDir } from "./background.js";

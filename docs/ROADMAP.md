@@ -162,6 +162,7 @@ chosen direction. Starts after Phase 3, or earlier if you want new pages built i
 | F.14 | Permission timeline built from subagent user lines too → main turns charged to subagent mode; main thread only | done | Phase 3 review (risk) — fixed |
 | F.15 | Compaction window stays open past the next user prompt (counts @-mentions as re-attached); subagent compactions costed with main turns | done | Phase 3 review (risk) — fixed |
 | F.16 | Live sessions: validate pid > 0, treat alive-but-stale entries as ended (pid reuse); encode sessionId in links; document stats-cache vs JSONL day timezone | done | Phase 3 review (risk/nit) — fixed |
+| F.17 | Phase 4 review: `days` filter kept whole sessions (7d heatmap $1,073.78 vs real $97.61) — added `clipSessions` (turns/timeline clipped to window) used by efficiency + skills APIs, Overview/Sessions sum in-window usage via per-day session data; exact `projectKey` filter for the UI; refresh/stale-data/cache fixes, history origin from linked prompt, drift threshold from API, UTC month projection, migrated LongTermHistory/ConfigBanner off legacy CSS, Agents subagent preview cards | done | Phase 4 review — fixed (7d heatmap now $98.69 = dailyStats 7d) |
 
 ---
 

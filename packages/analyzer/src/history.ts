@@ -23,6 +23,8 @@ export interface PromptHit {
   promptId?: string;
   // Cost of the linked prompt (incl. subagent turns); undefined when no prompt-level match.
   promptCost?: number;
+  // Origin of the linked prompt (human, scheduled, task_notification, ...) from the session timeline.
+  origin?: string;
   // [start, end) offsets of matches inside `text`.
   matchRanges: Array<[number, number]>;
 }
@@ -84,7 +86,7 @@ export function readPromptHistory(file = resolveHistoryFile()): HistoryEntry[] {
 
 const LINK_WINDOW_MS = 120_000;
 
-interface PromptPoint { ts: number; promptId: string }
+interface PromptPoint { ts: number; promptId: string; origin?: string }
 interface SessionIdx { sessionId: string; projectKey: string; start: number; end: number; prompts: PromptPoint[]; cost: Map<string, number> }
 
 function indexSessions(sessions: Iterable<SessionRecord>): SessionIdx[] {
@@ -93,7 +95,7 @@ function indexSessions(sessions: Iterable<SessionRecord>): SessionIdx[] {
     const cost = promptCostsBySession(s);
     const prompts: PromptPoint[] = [];
     for (const e of s.meta.timeline ?? []) {
-      if (e.kind === "prompt" && e.promptId) prompts.push({ ts: Date.parse(e.ts), promptId: e.promptId });
+      if (e.kind === "prompt" && e.promptId) prompts.push({ ts: Date.parse(e.ts), promptId: e.promptId, origin: e.origin });
     }
     out.push({ sessionId: s.sessionId, projectKey: s.projectKey, start: Date.parse(s.firstTimestamp), end: Date.parse(s.lastTimestamp), prompts, cost });
   }
@@ -109,7 +111,7 @@ function nearestPrompt(s: SessionIdx, ts: number): PromptPoint | undefined {
   return best;
 }
 
-function link(h: HistoryEntry, idx: SessionIdx[]): { sessionId?: string; promptId?: string; promptCost?: number } {
+function link(h: HistoryEntry, idx: SessionIdx[]): { sessionId?: string; promptId?: string; promptCost?: number; origin?: string } {
   let s: SessionIdx | undefined;
   if (h.sessionId) s = idx.find((x) => x.sessionId === h.sessionId);
   if (!s && !h.sessionId) {
@@ -125,7 +127,7 @@ function link(h: HistoryEntry, idx: SessionIdx[]): { sessionId?: string; promptI
   if (!s) return h.sessionId ? { sessionId: h.sessionId } : {};
   const p = nearestPrompt(s, h.ts);
   if (!p || !s.cost.has(p.promptId)) return { sessionId: s.sessionId };
-  return { sessionId: s.sessionId, promptId: p.promptId, promptCost: s.cost.get(p.promptId) };
+  return { sessionId: s.sessionId, promptId: p.promptId, promptCost: s.cost.get(p.promptId), origin: p.origin };
 }
 
 export const MAX_REGEX_LENGTH = 200;
