@@ -167,6 +167,7 @@ export interface SessionReconciliation {
   unreportedTailCost: number;
   coveredThrough: string | null;
   segments: number;
+  unknownModelCost: boolean;
   byModel: ModelReconciliation[];
 }
 

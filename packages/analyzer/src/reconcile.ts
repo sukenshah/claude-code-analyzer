@@ -24,6 +24,8 @@ export interface SessionReconciliation {
   coveredThrough: string | null;
   // Process segments (cost-state startTime values) summed into reportedCost.
   segments: number;
+  // Claude Code flagged hasUnknownModelCost: it priced some model at a fallback rate, so drift here is not ours.
+  unknownModelCost: boolean;
   byModel: ModelReconciliation[];
 }
 
@@ -35,6 +37,8 @@ export interface CostReconciliation {
   delta: number;
   deltaPct: number;
   unreportedTailCost: number;
+  // Sessions whose report Claude Code flagged hasUnknownModelCost (fallback pricing; reported cost unreliable).
+  sessionsWithUnknownModelCost: number;
   driftThresholdPct: number;
   byModel: ModelReconciliation[];
   sessions: SessionReconciliation[];
@@ -74,6 +78,7 @@ export function addReportedCost(a: ReportedCost | null, b: ReportedCost | null):
     segments: a.segments + b.segments,
     coveredThrough: maxTs(a.coveredThrough, b.coveredThrough),
     windows: [...(a.windows ?? []), ...(b.windows ?? [])],
+    unknownModelCost: !!(a.unknownModelCost || b.unknownModelCost),
     byModel,
   };
 }
@@ -127,6 +132,7 @@ export function reconcileSession(s: SessionRecord): SessionReconciliation | null
     unreportedTailCost: s.totalCost - computed,
     coveredThrough: rc.coveredThrough,
     segments: rc.segments,
+    unknownModelCost: !!rc.unknownModelCost,
     byModel: modelRows(cByModel, rByModel),
   };
 }
@@ -170,6 +176,7 @@ export function buildCostReconciliation(
     delta: computedCost - reportedCost,
     deltaPct: pct(computedCost, reportedCost),
     unreportedTailCost: rows.reduce((a, r) => a + r.unreportedTailCost, 0),
+    sessionsWithUnknownModelCost: rows.filter((r) => r.unknownModelCost).length,
     driftThresholdPct,
     byModel: modelRows(computedByModel, reportedByModel),
     sessions: rows,

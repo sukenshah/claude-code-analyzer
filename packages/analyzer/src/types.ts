@@ -136,6 +136,9 @@ export interface ReportedCost {
   // One window per process segment: turns inside some window are in the report; turns
   // outside every window (e.g. after a crashed process's last flush) are the unreported tail.
   windows: ReportedWindow[];
+  // cost-state `hasUnknownModelCost`: that Claude Code version had no price for some model and used a
+  // fallback rate (e.g. 2.1.319 priced claude-fable-5-2 at Opus 5.5 rates), so its costUSD is unreliable.
+  unknownModelCost?: boolean;
   byModel: Record<string, ReportedModelCost>;
 }
 

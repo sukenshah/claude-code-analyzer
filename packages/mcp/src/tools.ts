@@ -1250,7 +1250,7 @@ export function registerTools(server: McpServer): void {
       const modelRows = rec.byModel.map((m) =>
         `  ${m.model.padEnd(28)} computed ${formatCost(m.computedCost).padStart(10)}  reported ${formatCost(m.reportedCost).padStart(10)}  ${sp(m.deltaPct)}`);
       const driftRows = rec.driftingSessions.slice(0, 15).map((s) =>
-        `  ${s.sessionId.slice(0, 8)}  ${(s.title ?? "(untitled)").slice(0, 40).padEnd(40)}  ${s.projectName.padEnd(20)} computed ${formatCost(s.computedCost)}  reported ${formatCost(s.reportedCost)}  ${sp(s.deltaPct)}`);
+        `  ${s.sessionId.slice(0, 8)}  ${(s.title ?? "(untitled)").slice(0, 40).padEnd(40)}  ${s.projectName.padEnd(20)} computed ${formatCost(s.computedCost)}  reported ${formatCost(s.reportedCost)}  ${sp(s.deltaPct)}${s.unknownModelCost ? "  [fallback pricing]" : ""}`);
       const text = [
         `Cost Reconciliation — computed vs Claude Code reported`,
         ``,
@@ -1266,6 +1266,11 @@ export function registerTools(server: McpServer): void {
         `Sessions drifting more than ${rec.driftThresholdPct}%: ${rec.driftingSessions.length}`,
         ...(driftRows.length ? driftRows : ["  (none)"]),
         ``,
+        ...(rec.sessionsWithUnknownModelCost ? [
+          `${rec.sessionsWithUnknownModelCost} session(s) marked [fallback pricing]: Claude Code flagged hasUnknownModelCost — its`,
+          `version had no price for a model (e.g. 2.1.319 priced claude-fable-5-2 at Opus 5.5 rates), so reported cost is low there.`,
+          ``,
+        ] : []),
         `Note: reported cost includes requests that never appear in the transcript (titles, classifiers,`,
         `side queries), so the reported uncached input and Haiku spend run higher than computed.`,
       ].join("\n");

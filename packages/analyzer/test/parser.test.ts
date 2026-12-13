@@ -237,6 +237,13 @@ describe("parseFile new meta", () => {
     expect(reported).toEqual({ a1: true, a2: false, b1: true });
   });
 
+  test("cost-state hasUnknownModelCost sets reportedCost.unknownModelCost", async () => {
+    const cs = (flag?: boolean) => ({ type: "cost-state", sessionId: "sess", startTime: 100, totalCostUSD: 1, ...(flag === undefined ? {} : { hasUnknownModelCost: flag }) });
+    expect((await parse([cs(true)])).meta.reportedCost!.unknownModelCost).toBe(true);
+    expect((await parse([cs(false)])).meta.reportedCost!.unknownModelCost).toBe(false);
+    expect((await parse([cs()])).meta.reportedCost!.unknownModelCost).toBe(false);
+  });
+
   test("cost-state absent: reportedCost is null", async () => {
     const { meta } = await parse([asst("a", "m1", [{ type: "text", text: "hi" }])]);
     expect(meta.reportedCost).toBeNull();

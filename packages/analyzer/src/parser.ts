@@ -86,6 +86,7 @@ interface RawLine {
   totalDuration?: number;
   totalLinesAdded?: number;
   totalLinesRemoved?: number;
+  hasUnknownModelCost?: boolean;
   modelUsage?: Record<string, {
     costUSD?: number; inputTokens?: number; outputTokens?: number;
     cacheReadInputTokens?: number; cacheCreationInputTokens?: number;
@@ -306,6 +307,7 @@ function toReportedCost(r: RawLine): ReportedCost {
     segments: 1,
     coveredThrough: null,
     windows: [],
+    unknownModelCost: r.hasUnknownModelCost === true,
     byModel,
   };
 }

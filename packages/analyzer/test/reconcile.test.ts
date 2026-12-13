@@ -33,6 +33,18 @@ function session(id: string, turns: TurnRecord[], rc: ReportedCost | null): Sess
 }
 
 describe("buildCostReconciliation", () => {
+  test("hasUnknownModelCost (fallback pricing) is flagged per session and counted", () => {
+    const flagged = { ...reported({ fable: 43 }), unknownModelCost: true };
+    const rec = buildCostReconciliation([
+      session("a", [turn("fable", 74)], flagged),
+      session("b", [turn("opus", 5)], reported({ opus: 5 })),
+    ]);
+    expect(rec.sessionsWithUnknownModelCost).toBe(1);
+    expect(rec.sessions.find((r) => r.sessionId === "a")!.unknownModelCost).toBe(true);
+    expect(rec.sessions.find((r) => r.sessionId === "b")!.unknownModelCost).toBe(false);
+    expect(addReportedCost(flagged, reported({ opus: 1 }))!.unknownModelCost).toBe(true);
+  });
+
   test("totals, per-model deltas, drift list; sessions without reported cost excluded", () => {
     const sessions = [
       session("a", [turn("opus", 10), turn("sonnet", 2)], reported({ opus: 10, sonnet: 2 })),

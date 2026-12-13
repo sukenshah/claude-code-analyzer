@@ -47,6 +47,7 @@ Show Claude Code's self-reported session cost next to our computed cost; flag dr
     - Cache writes: we count 17–21% more than reported for Opus/Sonnet. Not duplicate turns (checked).
     - `claude-fable-5-2`: fewer tokens than reported yet +30% cost → pricing table entry likely wrong.
     - Process crashes without a final flush leave a small unreported gap between segments.
+  - 2026-12-13 (F.1): Claude Code's per-model `costUSD` reproduces exactly from its own `modelUsage` tokens at our table's rates (input, output, cache read, 5m write 1.25x, 1h write 2x input; thinking tokens are inside outputTokens, not billed separately; no long-context tier). The Fable gap was Claude Code 2.1.319 pricing an unknown model at a fallback (`hasUnknownModelCost`), now flagged.
 
 ### 1.2 Memory explorer
 - Render each memory file (frontmatter `name`, `description`, `metadata.type`), age, size.
@@ -146,7 +147,7 @@ chosen direction. Starts after Phase 3, or earlier if you want new pages built i
 
 | #   | Item | Status | From |
 |-----|------|--------|------|
-| F.1 | Verify `claude-fable-5-2` pricing against reported per-model cost | todo | 1.1 |
+| F.1 | Verify `claude-fable-5-2` pricing against reported per-model cost | done | 1.1 — table correct ($8/$40, read $0.20, write 5m $10 / 1h $16 per claude-api skill). cost-state `modelUsage` carries per-model tokens incl. 5m/1h split + costUSD: on 2.1.322 (4867cc5c, 5b050e11) reported Fable cost = official rates to the cent ($11.0065, $27.1786). The +59% Fable drift in 00ace3a8 is Claude Code 2.1.319, which wrote `hasUnknownModelCost: true` and priced claude-fable-5-2 at Opus 5.5 rates ($4/$20/$0.20, 5m $5, 1h $8 → $43.0635 exactly vs $74.58 official). Fix: parse the flag into `ReportedCost.unknownModelCost` (schema 18), `SessionReconciliation.unknownModelCost` + `sessionsWithUnknownModelCost`, MCP marks such sessions `[fallback pricing]` |
 | F.2 | Explain cache-write over-count vs reported (Opus/Sonnet +17–21%) | todo | 1.1 |
 | F.3 | Sanitise memory/MEMORY.md HTML (stored XSS via `marked` + `dangerouslySetInnerHTML`); same for info/plans pages | done | Phase 1 review — fixed: `next-app/lib/markdown.ts` renderMarkdown = marked + isomorphic-dompurify, server-side, used by memory route, info and plans pages |
 | F.4 | Latency shares: keep subagent time and overlapping/parallel tool time out of main-thread wall-time shares; skip sessions without turn_duration | done | Phase 1 review — fixed: latency split main/subagent, tool exec wall-clock union of overlapping intervals, shares only over sessions with turn_duration; schema 7. Real data: main shares thinking 2.6%, streaming 2.5%, tool exec 12.2% (was 59%); subagent tool time 65h wall shown separately |
