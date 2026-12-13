@@ -1,45 +1,73 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
+import { PageHeader, Card, Grid, Stack, Badge, EmptyState, Skeleton, type BadgeTone } from "@/components/ui";
+import { useFilters } from "@/hooks/useFilters";
+import { useRefreshKey } from "@/hooks/useRefresh";
+import s from "@/components/history/HistoryView.module.css";
 
 interface Hit {
   ts: number; project: string; projectKey: string; projectName: string; text: string;
   sessionId?: string; promptId?: string; promptCost?: number; matchRanges: Array<[number, number]>;
 }
-interface Result { hits: Hit[]; total: number; error?: string }
+interface Result { hits: Hit[]; total: number; truncated?: boolean; error?: string }
+
+const CLIP = 600;
+const PAGE = 100;
 
 function fmtCost(n: number): string {
   if (n > 0 && n < 0.005) return "<$0.01";
   return `$${n.toFixed(2)}`;
 }
 
+/** The history API carries no origin; infer the obvious non-human ones from the text. */
+function originOf(text: string): { label: string; tone: BadgeTone } {
+  if (/^\s*<task-notification/.test(text)) return { label: "task_notification", tone: "accent" };
+  if (/^\s*scheduled\b/i.test(text)) return { label: "scheduled", tone: "warn" };
+  return { label: "human", tone: "neutral" };
+}
+
 function Highlighted({ text, ranges }: { text: string; ranges: Array<[number, number]> }) {
   const parts: React.ReactNode[] = [];
   let pos = 0;
-  for (const [s, e] of ranges) {
-    if (s < pos) continue;
-    if (s > pos) parts.push(text.slice(pos, s));
-    parts.push(<mark key={s}>{text.slice(s, e)}</mark>);
+  for (const [a, e] of ranges) {
+    if (a < pos) continue;
+    if (a > pos) parts.push(text.slice(pos, a));
+    parts.push(<mark key={a}>{text.slice(a, e)}</mark>);
     pos = e;
   }
   parts.push(text.slice(pos));
   return <>{parts}</>;
 }
 
+const dayKey = (ts: number) => new Date(ts).toLocaleDateString("en-CA");
+function dayLabel(ts: number): string {
+  const d = new Date(ts);
+  const today = new Date();
+  const yest = new Date(Date.now() - 86_400_000);
+  const base = d.toLocaleDateString("en-US", { weekday: "short", month: "short", day: "numeric" });
+  if (d.toDateString() === today.toDateString()) return `Today · ${base}`;
+  if (d.toDateString() === yest.toDateString()) return `Yesterday · ${base}`;
+  return base;
+}
+
 export default function HistoryPage() {
+  const f = useFilters();
+  const refreshKey = useRefreshKey();
   const [q, setQ] = useState("");
-  const [project, setProject] = useState("");
-  const [days, setDays] = useState(0);
   const [regex, setRegex] = useState(false);
+  const [limit, setLimit] = useState(PAGE);
   const [data, setData] = useState<Result | null>(null);
   const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => { setLimit(PAGE); }, [q, regex, f.days, f.project]);
 
   useEffect(() => {
     const ctl = new AbortController();
     const t = setTimeout(() => {
-      const params = new URLSearchParams({ q, days: String(days) });
-      if (project) params.set("project", project);
+      const params = new URLSearchParams({ q, days: String(f.days ?? 0), limit: String(limit) });
+      if (f.project) params.set("project", f.project);
       if (regex) params.set("regex", "1");
       fetch(`/api/history?${params}`, { signal: ctl.signal })
         .then((r) => r.json())
@@ -47,42 +75,113 @@ export default function HistoryPage() {
         .catch((e) => { if (e.name !== "AbortError") setError(String(e)); });
     }, 250);
     return () => { clearTimeout(t); ctl.abort(); };
-  }, [q, project, days, regex]);
+  }, [q, f.project, f.days, regex, limit, refreshKey]);
+
+  const groups = useMemo(() => {
+    const m = new Map<string, { ts: number; hits: Hit[] }>();
+    for (const h of data?.hits ?? []) {
+      const k = dayKey(h.ts);
+      const g = m.get(k) ?? { ts: h.ts, hits: [] };
+      g.hits.push(h);
+      m.set(k, g);
+    }
+    return [...m.values()];
+  }, [data]);
+
+  const top = useMemo(
+    () => [...(data?.hits ?? [])].filter((h) => h.promptCost !== undefined).sort((a, b) => (b.promptCost ?? 0) - (a.promptCost ?? 0)).slice(0, 5),
+    [data],
+  );
+  const linked = data && data.hits.length ? Math.round((data.hits.filter((h) => h.sessionId).length / data.hits.length) * 100) : 0;
+  const costed = data && data.hits.length ? Math.round((data.hits.filter((h) => h.promptCost !== undefined).length / data.hits.length) * 100) : 0;
 
   return (
-    <section className="card">
-      <h2>Prompt history{data && <span className="search-count">{data.total} match{data.total === 1 ? "" : "es"}</span>}</h2>
-      <p className="section-desc">Everything you typed to Claude Code, across all projects. Hits link to their session and, when matched, the cost of that prompt.</p>
-      <input className="search-input" placeholder="Search prompts…" value={q} onChange={(e) => setQ(e.target.value)} autoFocus />
-      <div style={{ display: "flex", gap: 12, alignItems: "center", marginBottom: 12, flexWrap: "wrap" }}>
-        <input className="search-input" style={{ width: 220, marginBottom: 0 }} placeholder="Project filter" value={project} onChange={(e) => setProject(e.target.value)} />
-        <select className="search-input" style={{ width: 150, marginBottom: 0 }} value={days} onChange={(e) => setDays(Number(e.target.value))}>
-          <option value={0}>All time</option><option value={7}>Last 7 days</option><option value={30}>Last 30 days</option><option value={90}>Last 90 days</option>
-        </select>
-        <label style={{ fontSize: 13 }}><input type="checkbox" checked={regex} onChange={(e) => setRegex(e.target.checked)} /> Regex</label>
-      </div>
-      {error && <p className="method-note">{error}</p>}
-      {!error && !data && <p className="method-note">Loading…</p>}
-      {!error && data && data.total === 0 && <p className="method-note">No matching prompts.</p>}
-      {!error && data && data.total > 0 && (
-        <table className="table">
-          <thead><tr><th>When</th><th>Project</th><th>Prompt</th><th>Cost</th><th>Session</th></tr></thead>
-          <tbody>
-            {data.hits.map((h, i) => (
-              <tr key={`${h.ts}-${i}`}>
-                <td className="mono" style={{ whiteSpace: "nowrap" }}>{new Date(h.ts).toLocaleString()}</td>
-                <td>{h.projectName}</td>
-                <td style={{ whiteSpace: "pre-wrap", wordBreak: "break-word", maxWidth: 560 }}>
-                  <Highlighted text={h.text.length > 600 ? h.text.slice(0, 600) : h.text} ranges={h.matchRanges.filter(([, e]) => e <= 600)} />
-                  {h.text.length > 600 && "…"}
-                </td>
-                <td>{h.promptCost !== undefined ? fmtCost(h.promptCost) : "-"}</td>
-                <td>{h.sessionId ? <Link href={`/session/${encodeURIComponent(h.sessionId)}`} className="project-link">session</Link> : "-"}</td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      )}
-    </section>
+    <>
+      <PageHeader title="Prompt history" subtitle="Everything typed to Claude Code, linked to sessions and cost" />
+      <Card className={s.searchCard}>
+        <div className={s.searchRow}>
+          <label className={s.searchBox}>
+            <svg className={s.searchIcon} width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true"><circle cx="11" cy="11" r="7" /><path d="m20 20-3.5-3.5" /></svg>
+            <input className={s.input} placeholder={regex ? "Regex, e.g. ^Scheduled|fix(es|ed)?" : "Search everything you typed…"} aria-label="Search prompts" value={q} onChange={(e) => setQ(e.target.value)} autoFocus />
+          </label>
+          <button type="button" className={[s.chip, regex && s.chipOn].filter(Boolean).join(" ")} aria-pressed={regex} onClick={() => setRegex(!regex)}>
+            <span className={[s.dot, regex && s.dotOn].filter(Boolean).join(" ")} aria-hidden="true" />Regex
+          </button>
+        </div>
+        <div className={s.searchRow}>
+          {data && !error && (
+            <span className={s.stats}>
+              <b>{data.total}</b> match{data.total === 1 ? "" : "es"} · <b>{linked}%</b> linked to a session · <b>{costed}%</b> with cost
+            </span>
+          )}
+        </div>
+        {data?.truncated && <p className={s.warn}>Regex scan hit its time budget; results are partial.</p>}
+      </Card>
+      <Grid>
+        <Card span={8} flush title="Results" meta={data ? `${data.hits.length} of ${data.total} · newest first` : undefined}>
+          {error ? (
+            <EmptyState error title={regex ? "Invalid or unsafe pattern" : "Could not load history"}>{error}</EmptyState>
+          ) : !data ? (
+            <Skeleton lines={5} />
+          ) : data.total === 0 ? (
+            <EmptyState title="No matching prompts">Try a broader search, a longer range, or all projects.</EmptyState>
+          ) : (
+            <>
+              {groups.map((g) => (
+                <div key={dayKey(g.ts)}>
+                  <div className={s.dayHead}><span>{dayLabel(g.ts)}</span><span>{g.hits.length} prompt{g.hits.length === 1 ? "" : "s"}</span></div>
+                  {g.hits.map((h, i) => {
+                    const o = originOf(h.text);
+                    return (
+                      <div key={`${h.ts}-${i}`} className={s.row}>
+                        <span className={s.time}>{new Date(h.ts).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" })}</span>
+                        <span className={s.proj} title={h.project}>{h.projectName}</span>
+                        <span className={s.text}>
+                          <Highlighted text={h.text.length > CLIP ? h.text.slice(0, CLIP) : h.text} ranges={h.matchRanges.filter(([, e]) => e <= CLIP)} />
+                          {h.text.length > CLIP && "…"}
+                        </span>
+                        <span><Badge tone={o.tone} mono={o.label !== "human"}>{o.label}</Badge></span>
+                        {h.promptCost !== undefined ? <span className={s.cost}>{fmtCost(h.promptCost)}</span> : <span className={s.noCost}>-</span>}
+                        <span className={s.open}>{h.sessionId ? <Link href={`/session/${encodeURIComponent(h.sessionId)}`}>Open session →</Link> : <span className={s.noCost}>-</span>}</span>
+                      </div>
+                    );
+                  })}
+                </div>
+              ))}
+              <div className={s.more}>
+                <span>Showing {data.hits.length} of {data.total}</span>
+                {data.hits.length < data.total && <button type="button" onClick={() => setLimit((l) => Math.min(l + PAGE, 500))}>Load more</button>}
+              </div>
+            </>
+          )}
+        </Card>
+        <Stack span={4}>
+          <Card title="Most expensive prompts" subtitle="in this result set">
+            {top.length === 0 ? (
+              <EmptyState compact title="No costed prompts">Hits without a linked prompt have no cost.</EmptyState>
+            ) : (
+              <ol className={s.topList}>
+                {top.map((h, i) => (
+                  <li key={`${h.ts}-${i}`} className={s.topItem}>
+                    <span className={s.topCost}>{fmtCost(h.promptCost ?? 0)}</span>
+                    <span className={s.topText}>{h.sessionId ? <Link href={`/session/${encodeURIComponent(h.sessionId)}`}>{h.text}</Link> : h.text}</span>
+                  </li>
+                ))}
+              </ol>
+            )}
+          </Card>
+          <Card title="Regex help">
+            <div className={s.help}>
+              Turn on Regex for patterns in JavaScript syntax, case-insensitive. Very slow patterns are stopped at a time budget.
+              <ul>
+                <li><code>^Scheduled</code> prompts starting with a word</li>
+                <li><code>fix(es|ed)?</code> alternatives</li>
+                <li><code>TODO|FIXME</code> either term</li>
+              </ul>
+            </div>
+          </Card>
+        </Stack>
+      </Grid>
+    </>
   );
 }

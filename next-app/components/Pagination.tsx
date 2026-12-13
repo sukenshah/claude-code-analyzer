@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import s from "./Pagination.module.css";
 
 export const PAGE_SIZE = 25;
 
@@ -46,19 +47,19 @@ export function Pagination({
   if (totalPages <= 1) return null;
 
   return (
-    <div className="pagination">
-      <span className="pagination-info">{totalPages} pages · {total} total</span>
-      <button className="btn-page" disabled={page === 1} onClick={() => onChange(page - 1)}>←</button>
+    <div className={s.bar}>
+      <span className={s.info}>{totalPages} pages · {total} total</span>
+      <button aria-label="Previous page" className={s.btn} disabled={page === 1} onClick={() => onChange(page - 1)}>←</button>
       {pageNumbers(page, totalPages).map((p, i) =>
         p === "…"
-          ? <span key={`ellipsis-${i}`} className="pagination-ellipsis">…</span>
+          ? <span key={`ellipsis-${i}`} className={s.gap}>…</span>
           : <button
               key={p}
-              className={`btn-page ${p === page ? "btn-page-active" : ""}`}
+              className={`${s.btn} ${p === page ? s.active : ""}`}
               onClick={() => onChange(p)}
             >{p}</button>
       )}
-      <button className="btn-page" disabled={page === totalPages} onClick={() => onChange(page + 1)}>→</button>
+      <button aria-label="Next page" className={s.btn} disabled={page === totalPages} onClick={() => onChange(page + 1)}>→</button>
     </div>
   );
 }

@@ -1,6 +1,8 @@
 "use client";
 
 import { useState } from "react";
+import { Card, Badge } from "@/components/ui";
+import s from "./SessionTimeline.module.css";
 import type { TimelineEvent, TimelineEventKind } from "@/lib/types";
 
 const COLLAPSED_COUNT = 12;
@@ -52,33 +54,31 @@ export function SessionTimeline({ events, startTs }: { events: TimelineEvent[]; 
   const shown = expanded ? visible : visible.slice(0, COLLAPSED_COUNT);
 
   return (
-    <section className="card">
-      <div className="section-header">
-        <h2>Session story <span className="search-count">({events.length} events, {promptCount} prompts)</span></h2>
-        <div className="sort-buttons">
-          <button className={`btn-sort ${showPrompts ? "active" : ""}`} onClick={() => setShowPrompts((v) => !v)}>Prompts</button>
-        </div>
-      </div>
-      <ol className="story-timeline">
+    <Card
+      title="Session story"
+      subtitle={`${events.length} events, ${promptCount} prompts`}
+      meta={<div className={s.tools}><button type="button" aria-pressed={showPrompts} className={`${s.toggle} ${showPrompts ? s.on : ""}`} onClick={() => setShowPrompts((v) => !v)}>Prompts</button></div>}
+    >
+      <ol className={s.list}>
         {shown.map((ev, i) => (
-          <li key={i} className={`story-item story-${ev.kind}`}>
-            <span className="story-dot" aria-hidden="true">{KIND[ev.kind].icon}</span>
-            <div className="story-body">
-              <div className="story-head">
-                <span className="badge">{KIND[ev.kind].label}</span>
-                {ev.kind === "prompt" && ev.origin && ev.origin !== "human" && <span className="badge">{ev.origin}</span>}
-                <span className="mono story-time" title={ev.ts}>{rel(ev.ts, base)}</span>
+          <li key={i} className={`${s.item} ${s[ev.kind] ?? ""}`}>
+            <span className={s.dot} aria-hidden="true">{KIND[ev.kind].icon}</span>
+            <div className={s.body}>
+              <div className={s.head}>
+                <Badge>{KIND[ev.kind].label}</Badge>
+                {ev.kind === "prompt" && ev.origin && ev.origin !== "human" && <Badge tone="accent">{ev.origin}</Badge>}
+                <span className={s.time} title={ev.ts}>{rel(ev.ts, base)}</span>
               </div>
-              {detail(ev) && <div className="story-text">{detail(ev)}</div>}
+              {detail(ev) && <div className={s.text}>{detail(ev)}</div>}
             </div>
           </li>
         ))}
       </ol>
       {visible.length > COLLAPSED_COUNT && (
-        <button className="btn-sort" onClick={() => setExpanded((v) => !v)}>
+        <button type="button" className={s.more} onClick={() => setExpanded((v) => !v)}>
           {expanded ? "Show fewer" : `Show all ${visible.length}`}
         </button>
       )}
-    </section>
+    </Card>
   );
 }

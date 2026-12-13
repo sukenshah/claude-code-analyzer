@@ -1,0 +1,8 @@
+.bar { display: flex; align-items: center; gap: var(--sp-1); justify-content: flex-end; padding-top: var(--sp-3); font-variant-numeric: tabular-nums; }
+.info { margin-right: auto; color: var(--muted); font-size: var(--fs-sm); }
+.btn { min-width: 32px; min-height: 32px; padding: 0 var(--sp-2); border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface); color: var(--text2); font: inherit; font-size: var(--fs-sm); cursor: pointer; }
+.btn:hover:not(:disabled) { background: var(--surface2); }
+.btn:disabled { opacity: .45; cursor: default; }
+.btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.active { background: var(--accent-soft); border-color: var(--accent); color: var(--accent); font-weight: var(--fw-semibold); }
+.gap { color: var(--muted); padding: 0 var(--sp-1); }

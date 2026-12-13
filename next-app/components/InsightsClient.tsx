@@ -1,40 +1,27 @@
 "use client";
 
 import { useRouter } from "next/navigation";
+import { Card, EmptyState } from "@/components/ui";
+import s from "./InsightsClient.module.css";
 
 export function InsightsClient({ reportExists }: { reportExists: boolean }) {
   const router = useRouter();
+  const check = <button className={s.btn} onClick={() => router.refresh()}>Check again</button>;
 
   if (!reportExists) {
     return (
-      <div className="card" style={{ textAlign: "center", padding: "48px 24px" }}>
-        <p style={{ color: "var(--text2)", marginBottom: 16 }}>
-          No insights report found. Run <code>/insights</code> in any Claude Code session to generate one.
-        </p>
-        <button className="btn-secondary" onClick={() => router.refresh()}>
-          Check again
-        </button>
-      </div>
+      <Card>
+        <EmptyState title="No insights report found" action={check}>
+          Run <code>/insights</code> in any Claude Code session to generate one.
+        </EmptyState>
+      </Card>
     );
   }
 
   return (
-    <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
-      <div style={{ display: "flex", justifyContent: "flex-end" }}>
-        <button className="btn-secondary" onClick={() => router.refresh()}>
-          Refresh
-        </button>
-      </div>
-      <iframe
-        src="/api/insights/report"
-        style={{
-          width: "100%",
-          height: "85vh",
-          border: "none",
-          borderRadius: "var(--radius)",
-        }}
-        title="Claude Code Insights"
-      />
+    <div className={s.wrap}>
+      <div className={s.bar}><button className={s.btn} onClick={() => router.refresh()}>Reload report</button></div>
+      <iframe src="/api/insights/report" className={s.frame} title="Claude Code Insights" />
     </div>
   );
 }

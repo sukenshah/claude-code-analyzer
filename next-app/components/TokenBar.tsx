@@ -1,5 +1,6 @@
 import type { TokenUsage } from "@/lib/types";
 import { fmtTokens, fmtCost } from "@/lib/api";
+import s from "./TokenBar.module.css";
 
 interface Props {
   usage: TokenUsage;
@@ -15,27 +16,20 @@ const SEGMENTS = [
 ];
 
 export function TokenBar({ usage, costs, height = 24 }: Props) {
-  const total = SEGMENTS.reduce((sum, s) => sum + usage[s.key], 0);
-  if (total === 0) return <div className="token-bar-empty">No tokens</div>;
+  const total = SEGMENTS.reduce((sum, seg) => sum + usage[seg.key], 0);
+  if (total === 0) return <div className={s.empty}>No tokens</div>;
 
   return (
-    <div className="token-bar-container">
-      <div className="token-bar" style={{ height }}>
+    <div className={s.wrap}>
+      <div className={s.bar} style={{ height }} role="img" aria-label="Token breakdown by type">
         {SEGMENTS.map((seg) => {
           const val = usage[seg.key];
           const pct = (val / total) * 100;
           if (pct < 0.5) return null;
-          return (
-            <div
-              key={seg.key}
-              className="token-bar-segment"
-              style={{ width: `${pct}%`, background: seg.color }}
-              title={`${seg.label}: ${fmtTokens(val)} (${pct.toFixed(1)}%)`}
-            />
-          );
+          return <div key={seg.key} className={s.seg} style={{ width: `${pct}%`, background: seg.color }} title={`${seg.label}: ${fmtTokens(val)} (${pct.toFixed(1)}%)`} />;
         })}
       </div>
-      <div className="token-bar-legend">
+      <div className={s.legend}>
         {SEGMENTS.map((seg) => {
           const val = usage[seg.key];
           if (!val) return null;
@@ -46,10 +40,10 @@ export function TokenBar({ usage, costs, height = 24 }: Props) {
             : costs.cacheReadCost
             : null;
           return (
-            <span key={seg.key} className="legend-item">
-              <span className="legend-dot" style={{ background: seg.color }} />
+            <span key={seg.key} className={s.item}>
+              <span className={s.dot} style={{ background: seg.color }} />
               {seg.label}: {fmtTokens(val)}
-              {costVal != null && <span className="legend-cost"> ({fmtCost(costVal)})</span>}
+              {costVal != null && <span className={s.cost}>({fmtCost(costVal)})</span>}
             </span>
           );
         })}

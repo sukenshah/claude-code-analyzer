@@ -5,35 +5,12 @@ import { useParams } from "next/navigation";
 import Link from "next/link";
 import { api, fmtCost, fmtTokens } from "@/lib/api";
 import type { ProjectDetail, ClaudeMdFile, SessionSummary, ProjectMemory, ProjectInstructionLoads } from "@/lib/types";
+import { PageHeader, Tabs, useActiveTab, KpiRow, KpiCard, Card, DataTable, ShareBar, Badge, EmptyState, Skeleton, type TabDef, type Column } from "@/components/ui";
 import { TokenBar } from "./TokenBar";
-import { Breadcrumb } from "./Breadcrumb";
 import { usePagination, Pagination } from "./Pagination";
 import { MemoryExplorer } from "./MemoryExplorer";
 import { InstructionLoadsTable } from "./InstructionLoadsTable";
-
-function CollapsibleCard({
-  title,
-  children,
-  defaultOpen = true,
-  headerExtra,
-}: {
-  title: React.ReactNode;
-  children: React.ReactNode;
-  defaultOpen?: boolean;
-  headerExtra?: React.ReactNode;
-}) {
-  const [open, setOpen] = useState(defaultOpen);
-  return (
-    <section className="card">
-      <div className="collapsible-header" onClick={() => setOpen((o) => !o)}>
-        <h2>{title}</h2>
-        {headerExtra && <div onClick={(e) => e.stopPropagation()}>{headerExtra}</div>}
-        <span className="collapse-chevron">{open ? "−" : "+"}</span>
-      </div>
-      {open && <div className="collapsible-body">{children}</div>}
-    </section>
-  );
-}
+import s from "./ProjectPage.module.css";
 
 export function ProjectPage() {
   const params = useParams<{ key: string }>();
@@ -60,10 +37,9 @@ export function ProjectPage() {
 
   const sessions = project
     ? [...project.sessions]
-        .filter((s) => {
+        .filter((x) => {
           if (!search) return true;
-          const q = search.toLowerCase();
-          return (s.meta.aiTitle ?? s.sessionId).toLowerCase().includes(q);
+          return (x.meta.aiTitle ?? x.sessionId).toLowerCase().includes(search.toLowerCase());
         })
         .sort((a, b) => {
           if (sort === "cost") return b.totalCost - a.totalCost;
@@ -72,236 +48,142 @@ export function ProjectPage() {
         })
     : [];
 
-  const { page: sessionsPage, setPage: setSessionsPage, paged: pagedSessions, total: sessionsTotal } = usePagination(sessions);
+  const { page, setPage, paged, total } = usePagination(sessions);
 
-  if (error) return <div className="error">{error}</div>;
-  if (!project) return <div className="loading">Loading...</div>;
+  const hasInstr = !!project && (project.claudeMd.files.length > 0 || !!loads?.hasLogs || !!memory?.exists);
+  const tabs: TabDef[] = [
+    { id: "sessions", label: "Sessions", count: project?.sessionCount },
+    { id: "instructions", label: "Instructions & memory" },
+  ];
+  const tab = useActiveTab(tabs);
+
+  if (error) return <><PageHeader title="Project" range={false} projectFilter={false} refresh={false} /><EmptyState error title="Could not load project">{error}</EmptyState></>;
+  if (!project) return (
+    <>
+      <PageHeader title="Project" range={false} projectFilter={false} refresh={false} />
+      <KpiRow>{[0, 1, 2, 3].map((i) => <KpiCard key={i} label="Loading" value={<Skeleton width={90} height={30} />} />)}</KpiRow>
+    </>
+  );
+
+  const columns: Column<SessionSummary>[] = [
+    {
+      key: "session", header: "Session",
+      render: (x) => (
+        <>
+          <Link href={`/session/${x.sessionId}`} className={s.link}>{x.meta.aiTitle ?? x.sessionId.slice(0, 8) + "…"}</Link>
+          <div className={s.badges}>
+            {x.meta.entrypoint && <Badge>{x.meta.entrypoint.replace("claude-", "")}</Badge>}
+            {x.meta.gitBranch && x.meta.gitBranch !== "HEAD" && <Badge mono>{x.meta.gitBranch}</Badge>}
+            {x.meta.compactEvents.length > 0 && <Badge tone="warn">{x.meta.compactEvents.length} compact</Badge>}
+            {x.meta.limitHitCount > 0 && <Badge tone="bad">{x.meta.limitHitCount}x limit</Badge>}
+          </div>
+        </>
+      ),
+    },
+    { key: "date", header: "Date", render: (x) => x.lastTimestamp.slice(0, 16).replace("T", " ") },
+    { key: "turns", header: "API turns", numeric: true, render: (x) => x.turnCount },
+    { key: "in", header: "Input", numeric: true, render: (x) => fmtTokens(x.totals.input_tokens) },
+    { key: "out", header: "Output", numeric: true, render: (x) => fmtTokens(x.totals.output_tokens) },
+    { key: "cr", header: "Cache read", numeric: true, render: (x) => fmtTokens(x.totals.cache_read_input_tokens) },
+    { key: "sub", header: "Subagents", numeric: true, render: (x) => (x.hasSubagents ? x.subagentCount : "-") },
+    { key: "cost", header: "Cost", numeric: true, strong: true, render: (x) => fmtCost(x.totalCost) },
+  ];
+
+  const mdCols: Column<ClaudeMdFile>[] = [
+    { key: "f", header: "File", render: (f) => <span className={s.mono}>{f.relativePath}</span> },
+    { key: "sz", header: "Size", numeric: true, render: (f) => `${(f.sizeBytes / 1024).toFixed(1)} KB` },
+    { key: "tok", header: "Est. tokens", numeric: true, render: (f) => fmtTokens(f.estimatedTokens) },
+    { key: "c", header: "Cost / session", numeric: true, strong: true, render: (f) => fmtCost(f.perSessionCostUsd) },
+  ];
 
   return (
-    <div className="page">
-      <div className="page-header">
-        <div>
-          <Breadcrumb crumbs={[
-            { label: "Dashboard", href: "/" },
-            { label: project.projectName },
-          ]} />
-          <h1>{project.projectName}</h1>
-          <code className="path">{project.projectPath}</code>
-        </div>
-      </div>
+    <>
+      <PageHeader
+        title={project.projectName}
+        subtitle={<span className={s.sub}><code>{project.projectPath}</code></span>}
+        range={false} projectFilter={false} refresh={false}
+      />
+      <KpiRow>
+        <KpiCard label="Total cost" value={fmtCost(project.totalCost)} sub="all time" />
+        <KpiCard label="Sessions" value={String(project.sessionCount)} />
+        <KpiCard label="Input tokens" value={fmtTokens(project.totals.input_tokens)} sub={`${fmtTokens(project.totals.cache_read_input_tokens)} cache read`} />
+        <KpiCard label="Output tokens" value={fmtTokens(project.totals.output_tokens)} />
+        {project.limitHitCount > 0 && <KpiCard label="Limit hits" value={`${project.limitHitCount}x`} tone="bad" />}
+      </KpiRow>
+      <Card title="Token breakdown"><TokenBar usage={project.totals} /></Card>
+      <Tabs tabs={tabs} aria-label="Project sections" />
 
-      <div className="stat-grid">
-        <div className="stat-card">
-          <div className="stat-label">Total Cost</div>
-          <div className="stat-value">{fmtCost(project.totalCost)}</div>
-        </div>
-        <div className="stat-card">
-          <div className="stat-label">Sessions</div>
-          <div className="stat-value">{project.sessionCount}</div>
-        </div>
-        <div className="stat-card">
-          <div className="stat-label">Input Tokens</div>
-          <div className="stat-value">{fmtTokens(project.totals.input_tokens)}</div>
-        </div>
-        <div className="stat-card">
-          <div className="stat-label">Output Tokens</div>
-          <div className="stat-value">{fmtTokens(project.totals.output_tokens)}</div>
-        </div>
-        {project.limitHitCount > 0 && (
-          <div className="stat-card stat-card-limit">
-            <div className="stat-label">Limit Reached</div>
-            <div className="stat-value stat-value-limit">{project.limitHitCount}×</div>
-          </div>
-        )}
-      </div>
-
-      <section className="card">
-        <h2>Token Breakdown</h2>
-        <TokenBar usage={project.totals} />
-      </section>
-
-      {(project.claudeMd.files.length > 0 || loads?.hasLogs) && (
-        <CollapsibleCard title="CLAUDE.md Context Overhead">
-          {project.claudeMd.files.length > 0 && (<>
-          <p className="claude-md-note">
-            Each session loads these files into the system prompt. Estimated tokens and per-session cost use the Sonnet 4.6 input rate ($3/M tokens).
-          </p>
-          <table className="table" style={{ marginTop: 12 }}>
-            <thead>
-              <tr>
-                <th>File</th>
-                <th>Size</th>
-                <th>Est. Tokens</th>
-                <th>Cost / Session</th>
-              </tr>
-            </thead>
-            <tbody>
-              {project.claudeMd.files.map((f: ClaudeMdFile) => (
-                <tr key={f.filePath}>
-                  <td><code>{f.relativePath}</code></td>
-                  <td>{(f.sizeBytes / 1024).toFixed(1)} KB</td>
-                  <td>{fmtTokens(f.estimatedTokens)}</td>
-                  <td>{fmtCost(f.perSessionCostUsd)}</td>
-                </tr>
+      {tab === "sessions" && (
+        <Card
+          flush
+          title={search ? `Sessions (${total} of ${project.sessionCount})` : `Sessions (${project.sessionCount})`}
+        >
+          <div className={s.pad}>
+            <div className={s.toolbar}>
+              <span className={s.sep}>Sort</span>
+              {(["date", "cost", "tokens"] as const).map((k) => (
+                <button key={k} type="button" aria-pressed={sort === k} className={`${s.chip} ${sort === k ? s.chipOn : ""}`} onClick={() => setSort(k)}>{k.charAt(0).toUpperCase() + k.slice(1)}</button>
               ))}
-            </tbody>
-            {project.claudeMd.files.length > 1 && (
-              <tfoot>
-                <tr>
-                  <td colSpan={2} style={{ color: "var(--text2)", fontSize: 12 }}>Total</td>
-                  <td><strong>{fmtTokens(project.claudeMd.totalEstimatedTokens)}</strong></td>
-                  <td><strong>{fmtCost(project.claudeMd.totalPerSessionCostUsd)}</strong></td>
-                </tr>
-              </tfoot>
-            )}
-          </table>
-          <p className="claude-md-note" style={{ marginTop: 10 }}>
-            Across {project.sessionCount} sessions: ~{fmtCost(project.claudeMd.totalPerSessionCostUsd * project.sessionCount)} cumulative context overhead
-            ({((project.claudeMd.totalPerSessionCostUsd * project.sessionCount / (project.totalCost || 1)) * 100).toFixed(1)}% of total project cost)
-          </p>
-          </>)}
-          {loads && (
-            <div style={{ marginTop: 16 }}>
-              <h3>Actual loads</h3>
-              <InstructionLoadsTable data={loads} />
+              <input className={s.search} type="search" placeholder="Search sessions…" aria-label="Search sessions" value={search} onChange={(e) => setSearch(e.target.value)} />
             </div>
-          )}
-        </CollapsibleCard>
+            <DataTable columns={columns} rows={paged} rowKey={(x) => x.sessionId} caption="Sessions" empty={<EmptyState compact title="No sessions match">Try a different search.</EmptyState>} />
+            <Pagination page={page} total={total} onChange={setPage} />
+          </div>
+        </Card>
       )}
 
-      <AutoMemorySection memory={memory} />
-
-      <McpToolSection sessions={project.sessions} />
-
-      <CollapsibleCard
-        title={
-          search
-            ? `Sessions (${sessionsTotal} of ${project.sessionCount})`
-            : `Sessions (${project.sessionCount})`
-        }
-        headerExtra={
-          <div className="sort-buttons">
-            Sort:
-            {(["date", "cost", "tokens"] as const).map((s) => (
-              <button key={s} className={`btn-sort ${sort === s ? "active" : ""}`} onClick={() => setSort(s)}>
-                {s.charAt(0).toUpperCase() + s.slice(1)}
-              </button>
-            ))}
-          </div>
-        }
-      >
-        <input
-          className="search-input"
-          type="search"
-          placeholder="Search sessions…"
-          value={search}
-          onChange={(e) => setSearch(e.target.value)}
-        />
-        <table className="table">
-          <thead>
-            <tr>
-              <th>Session</th>
-              <th>Date</th>
-              <th>API turns</th>
-              <th>Input</th>
-              <th>Output</th>
-              <th>Cache Read</th>
-              <th>Subagents</th>
-              <th>Cost</th>
-            </tr>
-          </thead>
-          <tbody>
-            {pagedSessions.map((s) => (
-              <tr key={s.sessionId}>
-                <td>
-                  <Link href={`/session/${s.sessionId}`} className="link">
-                    {s.meta.aiTitle ?? s.sessionId.slice(0, 8) + "…"}
-                  </Link>
-                  <div className="session-badges">
-                    {s.meta.entrypoint && <span className="badge">{s.meta.entrypoint.replace("claude-", "")}</span>}
-                    {s.meta.gitBranch && s.meta.gitBranch !== "HEAD" && <span className="badge badge-branch">⎇ {s.meta.gitBranch}</span>}
-                    {s.meta.compactEvents.length > 0 && <span className="badge badge-compact">{s.meta.compactEvents.length} compact</span>}
-                    {s.meta.limitHitCount > 0 && <span className="badge badge-limit">{s.meta.limitHitCount}× limit</span>}
-                  </div>
-                </td>
-                <td>{s.lastTimestamp.slice(0, 16).replace("T", " ")}</td>
-                <td>{s.turnCount}</td>
-                <td>{fmtTokens(s.totals.input_tokens)}</td>
-                <td>{fmtTokens(s.totals.output_tokens)}</td>
-                <td>{fmtTokens(s.totals.cache_read_input_tokens)}</td>
-                <td>{s.hasSubagents ? `${s.subagentCount}` : "—"}</td>
-                <td><strong>{fmtCost(s.totalCost)}</strong></td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-        <Pagination page={sessionsPage} total={sessionsTotal} onChange={setSessionsPage} />
-      </CollapsibleCard>
-    </div>
-  );
-}
-
-function AutoMemorySection({ memory }: { memory: ProjectMemory | null }) {
-  if (!memory || !memory.exists) return null;
-  return (
-    <CollapsibleCard title="Auto Memory">
-      <MemoryExplorer memory={memory} />
-    </CollapsibleCard>
+      {tab === "instructions" && (
+        <div className={s.panel}>
+          {!hasInstr && <Card><EmptyState title="No instruction files or memory">This project has no CLAUDE.md files, logged instruction loads or auto-memory.</EmptyState></Card>}
+          {(project.claudeMd.files.length > 0 || loads?.hasLogs) && (
+            <Card title="CLAUDE.md context overhead" subtitle="Loaded into every session's context.">
+              {project.claudeMd.files.length > 0 && (
+                <>
+                  <p className={s.note}>Estimated tokens and per-session cost use the Sonnet 4.6 input rate ($3/M tokens).</p>
+                  <DataTable columns={mdCols} rows={project.claudeMd.files} rowKey={(f) => f.filePath} caption="CLAUDE.md files" />
+                  {project.claudeMd.files.length > 1 && (
+                    <p className={s.note}>Total: {fmtTokens(project.claudeMd.totalEstimatedTokens)} tokens, {fmtCost(project.claudeMd.totalPerSessionCostUsd)} per session.</p>
+                  )}
+                  <p className={s.note}>
+                    Across {project.sessionCount} sessions: ~{fmtCost(project.claudeMd.totalPerSessionCostUsd * project.sessionCount)} cumulative context overhead
+                    ({((project.claudeMd.totalPerSessionCostUsd * project.sessionCount / (project.totalCost || 1)) * 100).toFixed(1)}% of total project cost)
+                  </p>
+                </>
+              )}
+              {loads && (
+                <>
+                  <h3 className={s.h3}>Actual loads</h3>
+                  <InstructionLoadsTable data={loads} />
+                </>
+              )}
+            </Card>
+          )}
+          {memory?.exists && <Card title="Auto memory"><MemoryExplorer memory={memory} /></Card>}
+          <McpToolSection sessions={project.sessions} />
+        </div>
+      )}
+    </>
   );
 }
 
 function McpToolSection({ sessions }: { sessions: SessionSummary[] }) {
   const totals: Record<string, number> = {};
-  for (const s of sessions) {
-    for (const [tool, count] of Object.entries(s.meta.mcpToolCalls ?? {})) {
-      totals[tool] = (totals[tool] ?? 0) + count;
-    }
+  for (const x of sessions) {
+    for (const [tool, count] of Object.entries(x.meta.mcpToolCalls ?? {})) totals[tool] = (totals[tool] ?? 0) + count;
   }
-
   const rows = Object.entries(totals).sort((a, b) => b[1] - a[1]);
   if (rows.length === 0) return null;
-
-  const maxCount = rows[0]?.[1] ?? 1;
-
   return (
-    <CollapsibleCard title="MCP Tool Usage">
-      <p className="section-desc">
-        Tool call frequency across all sessions. High-frequency external MCP calls add latency and may carry API costs from the MCP server provider.
-      </p>
-      <table className="table">
-        <thead>
-          <tr>
-            <th>Tool</th>
-            <th>Server</th>
-            <th>Calls</th>
-            <th>Share</th>
-          </tr>
-        </thead>
-        <tbody>
-          {rows.map(([tool, count]) => {
-            const server = tool.match(/^mcp__([^_]+)__/)?.[1] ?? "";
-            const name = tool.replace(/^mcp__[^_]+__/, "").replace(/_/g, " ");
-            return (
-              <tr key={tool}>
-                <td><code>{name}</code></td>
-                <td><span className="badge">{server}</span></td>
-                <td>{count}</td>
-                <td>
-                  <div className="model-cost-cell">
-                    <span>{((count / maxCount) * 100).toFixed(0)}%</span>
-                    <div className="model-share-bar-track">
-                      <div
-                        className="model-share-bar-fill"
-                        style={{ width: `${(count / maxCount) * 100}%` }}
-                      />
-                    </div>
-                  </div>
-                </td>
-              </tr>
-            );
-          })}
-        </tbody>
-      </table>
-    </CollapsibleCard>
+    <Card title="MCP tool usage" subtitle="Call frequency across all sessions. External MCP calls add latency and may carry provider API costs.">
+      <ShareBar
+        rows={rows.slice(0, 15).map(([tool, count]) => ({
+          key: tool,
+          label: `${tool.replace(/^mcp__[^_]+__/, "").replace(/_/g, " ")} · ${tool.match(/^mcp__([^_]+)__/)?.[1] ?? ""}`,
+          value: count,
+        }))}
+        total={rows.reduce((a, [, c]) => a + c, 0)}
+        format={(n) => `${n} calls`}
+      />
+    </Card>
   );
 }

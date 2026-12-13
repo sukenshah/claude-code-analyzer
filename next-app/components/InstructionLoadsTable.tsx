@@ -1,21 +1,28 @@
 "use client";
 
 import { fmtTokens } from "@/lib/api";
-import type { ProjectInstructionLoads } from "@/lib/types";
+import type { ProjectInstructionLoads, InstructionFileRow } from "@/lib/types";
+import { DataTable, type Column } from "@/components/ui";
+import s from "./InstructionLoadsTable.module.css";
+
+type FileRow = InstructionFileRow;
 
 /** Actual instruction/memory files Claude Code loaded (from logs) with estimate-vs-actual. */
 export function InstructionLoadsTable({ data }: { data: ProjectInstructionLoads }) {
   if (!data.hasLogs) {
-    return (
-      <p className="claude-md-note">
-        No instruction loads were logged for this project; the disk estimate above is used instead.
-      </p>
-    );
+    return <p className={s.note}>No instruction loads were logged for this project; the disk estimate is used instead.</p>;
   }
   const d = data.deltaTokens ?? 0;
+  const cols: Column<FileRow>[] = [
+    { key: "file", header: "File", render: (f) => <><span className={s.mono}>{f.basename}</span><span className={s.sub}>{f.relDir}</span></> },
+    { key: "scope", header: "Scope", render: (f) => f.scope },
+    { key: "sessions", header: "Sessions", numeric: true, render: (f) => `${f.sessions}/${data.totalSessions}` },
+    { key: "avg", header: "Avg tokens", numeric: true, render: (f) => fmtTokens(f.avgTokens) },
+    { key: "nested", header: "Nested loads", numeric: true, render: (f) => (f.nestedLoads > 0 ? f.nestedLoads : "-") },
+  ];
   return (
     <>
-      <p className="claude-md-note">
+      <p className={s.note}>
         Actual loads from the session logs ({data.sessionsWithLoads} of {data.totalSessions} sessions):{" "}
         <strong>{fmtTokens(data.avgSessionTokens)}</strong> tokens/session in total, of which CLAUDE.md files{" "}
         <strong>{fmtTokens(data.avgSessionClaudeMdTokens)}</strong> vs disk estimate{" "}
@@ -28,31 +35,7 @@ export function InstructionLoadsTable({ data }: { data: ProjectInstructionLoads 
           <> Reloads on compaction/resume add a further <strong>{fmtTokens(data.avgSessionReinjectedTokens)}</strong> tokens/session (CLAUDE.md {fmtTokens(data.avgSessionClaudeMdReinjectedTokens)}), not counted above.</>
         )}
       </p>
-      <table className="table" style={{ marginTop: 12 }}>
-        <thead>
-          <tr>
-            <th>File</th>
-            <th>Scope</th>
-            <th>Sessions</th>
-            <th>Avg Tokens</th>
-            <th>Nested Loads</th>
-          </tr>
-        </thead>
-        <tbody>
-          {data.files.slice(0, 25).map((f) => (
-            <tr key={f.path}>
-              <td>
-                <code>{f.basename}</code>
-                <span className="model-token-sub"> {f.relDir}</span>
-              </td>
-              <td>{f.scope}</td>
-              <td>{f.sessions}/{data.totalSessions}</td>
-              <td>{fmtTokens(f.avgTokens)}</td>
-              <td>{f.nestedLoads > 0 ? f.nestedLoads : <span className="model-token-sub">—</span>}</td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
+      <DataTable columns={cols} rows={data.files.slice(0, 25)} rowKey={(f) => f.path} caption="Instruction files loaded" />
     </>
   );
 }
