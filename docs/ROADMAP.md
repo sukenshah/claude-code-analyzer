@@ -1,0 +1,109 @@
+# Roadmap
+
+Source of truth for planned features and their status. Update the **Status** column
+whenever an item moves; add a dated line to the item's **Log** when something notable happens.
+
+Status values: `todo` · `in-progress` · `done` · `blocked` · `dropped`
+
+Order within a phase is the implementation order.
+
+All features read local files under `~/.claude/` only. Several record formats are
+undocumented and change between Claude Code versions — every new parser must tolerate
+missing fields and unknown values. Never export or transmit account/org ids, prompt
+text, or memory content.
+
+---
+
+## Phase 1 — High value, data already in logs
+
+| #   | Feature | Status | Data source |
+|-----|---------|--------|-------------|
+| 1.1 | Cost reconciliation vs Claude Code's own figures | done | JSONL `cost-state` |
+| 1.2 | Memory explorer | todo | `projects/<key>/memory/*.md`, `MEMORY.md` |
+| 1.3 | Thinking-drop & cache-break forensics | todo | JSONL `attachment/thinking_drop` |
+| 1.4 | Subagent analytics | todo | `projects/<key>/<session>/subagents/*.json` |
+| 1.5 | Latency breakdown | todo | assistant `thinkingDurationMs`, `toolInputStreamMs`; `cost-state` durations |
+
+### 1.1 Cost reconciliation
+Show Claude Code's self-reported session cost next to our computed cost; flag drift.
+- `cost-state` records carry `totalCostUSD`, `totalAPIDuration`, `totalToolDuration`,
+  `totalDuration`, `totalLinesAdded/Removed`, `modelUsage{model: {costUSD, tokens…}}`.
+- Values are **cumulative per process** (`startTime`) and **reset on resume**. Session
+  total = sum over `startTime` segments of the last record in each segment.
+- Only present in main session files (not subagent files), and only in newer versions —
+  older sessions have no reported cost (show "n/a", exclude from drift stats).
+- Acceptance: per-session reported vs computed cost + delta % (session page, MCP);
+  global reconciliation summary with per-model deltas; sessions over a drift threshold listed.
+- Log:
+  - 2026-12-13: verified cumulative/reset semantics on local data (session with 2 segments: $366.63 + $461.64).
+  - 2026-12-13: shipped. Parser `reportedCost` in SessionMeta (cache schema v4), `buildCostReconciliation`
+    (`packages/analyzer/src/reconcile.ts`), MCP `get_cost_reconciliation`, `/api/reconciliation`,
+    Efficiency page section, session-page stat. Turns after the last cost-state flush are excluded
+    (`coveredThrough`) and reported as "unreported tail". UI checked by HTTP only, not in a browser.
+  - 2026-12-13: first results on local data — 4 sessions compared, computed $1,027 vs reported $945 (+8.7%).
+    3 of 4 sessions within ±5.4%. Findings to follow up (not fixed):
+    - Uncached input tokens: we see ~0, Claude Code reports millions (Haiku 6.9M) → side requests
+      absent from transcripts (titles, classifiers). Haiku reported $1.33 vs computed $0.10.
+    - Cache writes: we count 17–21% more than reported for Opus/Sonnet. Not duplicate turns (checked).
+    - `claude-fable-5-2`: fewer tokens than reported yet +30% cost → pricing table entry likely wrong.
+    - Process crashes without a final flush leave a small unreported gap between segments.
+
+### 1.2 Memory explorer
+- Render each memory file (frontmatter `name`, `description`, `metadata.type`), age, size.
+- `[[link]]` graph across memories; flag dead links and orphan files not in `MEMORY.md`.
+- Token cost of `MEMORY.md` index loaded per session.
+- Extends existing `/api/projects/[key]/memory` (currently sizes only).
+
+### 1.3 Thinking-drop & cache-break forensics
+- `thinking_drop`: `newlyDropped.reason` (e.g. `prefix_mismatch`), `blockCount`,
+  `clientChange.kinds` (`systemPromptChanged`, `messagesHistoryChanged`), model, querySource.
+- Join with existing cache-miss waste on the Efficiency page: what client change caused the break.
+
+### 1.4 Subagent analytics
+- Per agent: `agentType`, `description`, `model` requested vs `pickedEffortModel`,
+  `spawnDepth`, `requestShape` (background), `finished`.
+- Cost by agent type, unfinished-agent waste, depth tree, model-routing mismatch.
+
+### 1.5 Latency breakdown
+- Thinking time vs tool-input streaming vs tool execution vs API time, per session and global.
+
+---
+
+## Phase 2 — New surfaces
+
+| #   | Feature | Status | Data source |
+|-----|---------|--------|-------------|
+| 2.1 | Session timeline & recaps (was #6) | todo | `system/away_summary`, `ai-title`, `custom-title`, `agent-name`, `last-prompt` |
+| 2.2 | Skill & plugin ROI (was #7) | todo | `attachment/invoked_skills`, `skill_listing` |
+| 2.3 | Real CLAUDE.md load tracking (was #8) | todo | `attachment/nested_memory`, `instructions` |
+| 2.4 | Artifact tracking (was #10) | todo | `frame-link`, `artifact-*` ledgers |
+| 2.5 | Prompt history search (was #11) | todo | `~/.claude/history.jsonl` |
+| 2.6 | Background tasks & scheduling (was #9) — after 2.5 | todo | `attachment/task_status`, `system/scheduled_task_fire`, `session_cron_carry`, `~/.claude/jobs/*` |
+
+---
+
+## Phase 3 — Smaller / niche
+
+| #   | Feature | Status | Data source |
+|-----|---------|--------|-------------|
+| 3.1 | Compaction quality (idle compaction, re-attached files) | todo | `system/informational`, `attachment/compact_file_reference` |
+| 3.2 | Code churn / edit thrash | todo | `file-history-snapshot/delta`, `~/.claude/file-history/` |
+| 3.3 | API request shape & routing | todo | `api-request`, `api-request-shape`, `api-request-route` |
+| 3.4 | Live sessions from session registry | todo | `~/.claude/sessions/<pid>.json` |
+| 3.5 | Long-term history from stats cache | todo | `~/.claude/stats-cache.json` |
+| 3.6 | Permission-mode timeline | todo | `permission-mode`, `attachment/auto_mode`, `command_permissions` |
+
+---
+
+## Follow-ups (from shipped items)
+
+| #   | Item | Status | From |
+|-----|------|--------|------|
+| F.1 | Verify `claude-fable-5-2` pricing against reported per-model cost | todo | 1.1 |
+| F.2 | Explain cache-write over-count vs reported (Opus/Sonnet +17–21%) | todo | 1.1 |
+
+---
+
+## Notes
+- Session-quality facets (`~/.claude/usage-data/facets/`) exist only after `/insights`
+  has been run; the Quality page is empty without them.

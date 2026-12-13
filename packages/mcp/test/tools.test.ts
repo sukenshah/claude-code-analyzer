@@ -203,10 +203,10 @@ describe("cutoffDate", () => {
 // ─── Tool registration ────────────────────────────────────────────────────────
 
 describe("registerTools", () => {
-  test("registers exactly 13 tools", () => {
+  test("registers exactly 14 tools", () => {
     const server = new MockServer();
     registerTools(server as unknown as McpServer);
-    expect(server.registered().length).toBe(13);
+    expect(server.registered().length).toBe(14);
   });
 
   test("registers expected tool names, no forecast tool", () => {
@@ -226,6 +226,7 @@ describe("registerTools", () => {
     expect(names).toContain("get_efficiency_insights");
     expect(names).toContain("get_productivity_roi");
     expect(names).toContain("refresh_cache");
+    expect(names).toContain("get_cost_reconciliation");
     expect(names).not.toContain("get_cost_forecast");
   });
 });
@@ -594,5 +595,36 @@ describe("labels and session detail meta", () => {
     const text = await server.text("get_session_detail", { session_id: session.sessionId });
     expect(text).toMatch(/API errors: 4/);
     expect(text).toMatch(/median: 4\.0s|median:? *4\.0s/i);
+  });
+});
+
+// ─── get_cost_reconciliation ─────────────────────────────────────────────────
+
+describe("get_cost_reconciliation", () => {
+  const reported = (costUsd: number) => ({
+    costUsd, apiDurationMs: 0, toolDurationMs: 0, wallDurationMs: 0, linesAdded: 0, linesRemoved: 0,
+    segments: 2, coveredThrough: null,
+    byModel: { "claude-sonnet-4-6": { costUsd, inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0 } },
+  });
+
+  test("no reported cost: explains why", async () => {
+    setCachedResult(makeResult());
+    const server = new MockServer();
+    registerTools(server as unknown as McpServer);
+    const text = await server.text("get_cost_reconciliation", { days: 0 });
+    expect(text).toContain("No sessions with Claude Code cost reports");
+  });
+
+  test("reports totals, per-model and drifting sessions", async () => {
+    const session = makeSession({ meta: { ...EMPTY_META, aiTitle: "Drifty", reportedCost: reported(0.02) } });
+    const project = makeProject({ sessions: [session] });
+    setCachedResult(makeResult({ projects: new Map([[project.projectKey, project]]), sessions: new Map([[session.sessionId, session]]) }));
+    const server = new MockServer();
+    registerTools(server as unknown as McpServer);
+    const text = await server.text("get_cost_reconciliation", { days: 0 });
+    expect(text).toContain("Sessions compared:  1");
+    expect(text).toContain("claude-sonnet-4-6");
+    expect(text).toContain("Drifty");
+    expect(text).toContain("-47.2%");
   });
 });

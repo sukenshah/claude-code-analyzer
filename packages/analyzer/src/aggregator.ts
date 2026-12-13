@@ -2,6 +2,7 @@ import { sumUsage, sumCost } from "./cost.js";
 import { getProjectName, getProjectPath } from "./scanner.js";
 import { scanClaudeMd } from "./claude-md.js";
 import { emptyMeta } from "./parser.js";
+import { addReportedCost } from "./reconcile.js";
 import type { TurnRecord, SessionRecord, ProjectRecord, GlobalSummary, DailyStats, SessionMeta } from "./types.js";
 
 export function mergeToolCallCounts(a: Record<string, number>, b: Record<string, number>): Record<string, number> {
@@ -38,6 +39,7 @@ export function mergeMeta(a: SessionMeta, b: SessionMeta): SessionMeta {
     toolCalls: mergeToolCallCounts(a.toolCalls ?? {}, b.toolCalls ?? {}),
     toolErrors: mergeToolCallCounts(a.toolErrors ?? {}, b.toolErrors ?? {}),
     permissionDenials: mergeToolCallCounts(a.permissionDenials ?? {}, b.permissionDenials ?? {}),
+    reportedCost: addReportedCost(a.reportedCost ?? null, b.reportedCost ?? null),
   };
 }
 

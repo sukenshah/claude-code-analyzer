@@ -6,10 +6,12 @@ import { isFileCached, saveTurns, loadCachedTurns, loadCachedMeta } from "./cach
 import type { TurnRecord, SessionRecord, ProjectRecord, GlobalSummary, SessionMeta } from "./types.js";
 
 export type { TurnRecord, SessionRecord, ProjectRecord, GlobalSummary };
-export type { TokenUsage, CostBreakdown, DailyStats, ScanEntry, ClaudeMdFile, ClaudeMdSummary, SessionMeta, CompactEvent } from "./types.js";
+export type { TokenUsage, CostBreakdown, DailyStats, ScanEntry, ClaudeMdFile, ClaudeMdSummary, SessionMeta, CompactEvent, ReportedCost, ReportedModelCost } from "./types.js";
 export { calculateCost, sumUsage, sumCost, formatCost, estimateCacheMissCost, getModelPricing, isKnownModel, simulateCost } from "./cost.js";
 export type { ModelPricing, CacheSplit } from "./cost.js";
 export { buildEfficiencyInsights } from "./analytics.js";
+export { buildCostReconciliation, addReportedCost } from "./reconcile.js";
+export type { CostReconciliation, ModelReconciliation, SessionReconciliation } from "./reconcile.js";
 export type {
   EfficiencyInsights, CadenceStats, TemporalBucket, CacheMissReasonRow, ToolReliabilityRow, PermissionDenialRow,
   ContextBucketRow, ContextTopSessionRow, OriginRow, EffortRow,

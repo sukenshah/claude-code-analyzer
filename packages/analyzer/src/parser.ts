@@ -1,7 +1,8 @@
 import { createReadStream } from "fs";
 import { createInterface } from "readline";
 import { calculateCost } from "./cost.js";
-import type { TurnRecord, ScanEntry, SessionMeta, CompactEvent } from "./types.js";
+import { addReportedCost } from "./reconcile.js";
+import type { TurnRecord, ScanEntry, SessionMeta, CompactEvent, ReportedCost } from "./types.js";
 
 interface RawUsage {
   input_tokens?: number;
@@ -50,6 +51,17 @@ interface RawLine {
     exitCode?: number;
     durationMs?: number;
   };
+  startTime?: number;
+  totalCostUSD?: number;
+  totalAPIDuration?: number;
+  totalToolDuration?: number;
+  totalDuration?: number;
+  totalLinesAdded?: number;
+  totalLinesRemoved?: number;
+  modelUsage?: Record<string, {
+    costUSD?: number; inputTokens?: number; outputTokens?: number;
+    cacheReadInputTokens?: number; cacheCreationInputTokens?: number;
+  }>;
   compactMetadata?: { trigger?: string; preTokens?: number; postTokens?: number; durationMs?: number };
   message?: {
     id?: string;
@@ -67,6 +79,7 @@ export function emptyMeta(): SessionMeta {
     hookInvocations: 0, hookErrors: 0, hookDurationMs: 0, queuedMessages: 0,
     queuedSystemMessages: 0, queueAbsorbedMidTurn: 0, permissionDecisions: {}, bashTimeouts: 0, bashLargeOutputs: 0,
     apiErrorCount: 0, turnDurationsMs: [], toolCalls: {}, toolErrors: {}, permissionDenials: {},
+    reportedCost: null,
   };
 }
 
@@ -78,6 +91,33 @@ function effortOf(v: unknown): string | null {
 function normaliseOrigin(v: unknown): string | null {
   const raw = typeof v === "string" ? v : v && typeof v === "object" && typeof (v as { kind?: unknown }).kind === "string" ? (v as { kind: string }).kind : null;
   return raw ? raw.trim().replace(/-/g, "_") || null : null;
+}
+
+const num = (v: unknown): number => (typeof v === "number" && Number.isFinite(v) ? v : 0);
+
+function toReportedCost(r: RawLine): ReportedCost {
+  const byModel: ReportedCost["byModel"] = {};
+  for (const [model, u] of Object.entries(r.modelUsage ?? {})) {
+    if (!u || typeof u !== "object") continue;
+    byModel[model] = {
+      costUsd: num(u.costUSD),
+      inputTokens: num(u.inputTokens),
+      outputTokens: num(u.outputTokens),
+      cacheReadTokens: num(u.cacheReadInputTokens),
+      cacheWriteTokens: num(u.cacheCreationInputTokens),
+    };
+  }
+  return {
+    costUsd: num(r.totalCostUSD),
+    apiDurationMs: num(r.totalAPIDuration),
+    toolDurationMs: num(r.totalToolDuration),
+    wallDurationMs: num(r.totalDuration),
+    linesAdded: num(r.totalLinesAdded),
+    linesRemoved: num(r.totalLinesRemoved),
+    segments: 1,
+    coveredThrough: null,
+    byModel,
+  };
 }
 
 const HOOK_ATTACHMENT_TYPES = new Set(["hook_success", "hook_non_blocking_error", "async_hook_response"]);
@@ -93,6 +133,9 @@ export async function parseFile(entry: ScanEntry): Promise<{ turns: TurnRecord[]
   let lastPromptId: string | null = null;
   const originByPrompt = new Map<string, string>();
   const toolUseByMsg = new Map<string, number>();
+  // cost-state is cumulative within one process; keep the latest record per startTime.
+  const costBySegment = new Map<string, ReportedCost>();
+  let lastSeenTimestamp: string | null = null;
 
   const rl = createInterface({
     input: createReadStream(entry.filePath, { encoding: "utf-8" }),
@@ -128,6 +171,15 @@ export async function parseFile(entry: ScanEntry): Promise<{ turns: TurnRecord[]
       for (const tool of parsed.attachment.addedNames ?? []) {
         if (tool.startsWith("mcp__")) mcpToolSet.add(tool);
       }
+    }
+
+    // Latest timestamp of any record so far: cost-state lines carry none, so this dates the flush.
+    if (typeof parsed.timestamp === "string" && (!lastSeenTimestamp || parsed.timestamp > lastSeenTimestamp)) lastSeenTimestamp = parsed.timestamp;
+    if (parsed.type === "cost-state") {
+      const rc = toReportedCost(parsed);
+      rc.coveredThrough = lastSeenTimestamp;
+      costBySegment.set(String(parsed.startTime ?? "unknown"), rc);
+      continue;
     }
 
     // Hook telemetry — count invocations, failures, and total wall-clock added.
@@ -304,5 +356,6 @@ export async function parseFile(entry: ScanEntry): Promise<{ turns: TurnRecord[]
 
   for (const t of turns) if (t.messageId) t.toolUseCount = toolUseByMsg.get(t.messageId) ?? 0;
   meta.mcpTools = [...mcpToolSet];
+  meta.reportedCost = [...costBySegment.values()].reduce<ReportedCost | null>((acc, r) => addReportedCost(acc, r), null);
   return { turns, meta };
 }

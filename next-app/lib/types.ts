@@ -43,6 +43,19 @@ export interface SessionMeta {
   toolCalls?: Record<string, number>;
   toolErrors?: Record<string, number>;
   permissionDenials?: Record<string, number>;
+  reportedCost?: ReportedCost | null;
+}
+
+export interface ReportedCost {
+  costUsd: number;
+  apiDurationMs: number;
+  toolDurationMs: number;
+  wallDurationMs: number;
+  linesAdded: number;
+  linesRemoved: number;
+  segments: number;
+  coveredThrough: string | null;
+  byModel: Record<string, { costUsd: number; inputTokens: number; outputTokens: number; cacheReadTokens: number; cacheWriteTokens: number }>;
 }
 
 export interface CompactEvent {

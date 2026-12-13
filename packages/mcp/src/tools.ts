@@ -3,7 +3,7 @@ import { join } from "path";
 import { homedir } from "os";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
-import { analyze, formatCost, simulateCost, isKnownModel, getActiveSessions, buildEfficiencyInsights } from "@claude-analyzer/analyzer";
+import { analyze, formatCost, simulateCost, isKnownModel, getActiveSessions, buildEfficiencyInsights, buildCostReconciliation } from "@claude-analyzer/analyzer";
 import type { AnalysisResult } from "@claude-analyzer/analyzer";
 
 let cachedResult: AnalysisResult | null = null;
@@ -1095,6 +1095,61 @@ export function registerTools(server: McpServer): void {
         ...(hourRows.length === 0 ? ["  (none)"] : hourRows),
       ].join("\n");
 
+      return { content: [{ type: "text", text }] };
+    }
+  );
+
+  // ── get_cost_reconciliation ──────────────────────────────────────────────────
+
+  server.registerTool(
+    "get_cost_reconciliation",
+    {
+      description:
+        "Compare this analyzer's token-priced cost against Claude Code's own self-reported session cost " +
+        "(cost-state records). Shows global and per-model drift, sessions drifting beyond a threshold, and " +
+        "cost of turns not yet covered by a report (sessions still running). Use to validate pricing accuracy.",
+      inputSchema: {
+        project: z.string().optional().describe("Project name/path substring to filter. Omit for all projects."),
+        days: z.number().optional().default(0).describe("Lookback window in days by session last activity (default 0 = all time)."),
+        threshold: z.number().optional().default(5).describe("Drift threshold in percent for flagging sessions (default 5)."),
+      },
+    },
+    async (input) => {
+      const result = await getResult();
+      const cutoff = input.days && input.days > 0 ? cutoffDate(input.days) : null;
+      const sessions = [...result.sessions.values()].filter((s) =>
+        (!cutoff || s.lastTimestamp.slice(0, 10) >= cutoff) &&
+        (!input.project || s.projectKey.toLowerCase().includes(input.project.toLowerCase()))
+      );
+      const rec = buildCostReconciliation(sessions, { driftThresholdPct: input.threshold ?? 5 });
+      if (rec.sessionsCompared === 0) {
+        return { content: [{ type: "text", text:
+          `No sessions with Claude Code cost reports (cost-state records) in scope. ` +
+          `${rec.sessionsWithoutReport} session(s) lack them — older Claude Code versions do not write them.` }] };
+      }
+      const sp = (n: number) => `${n >= 0 ? "+" : ""}${n.toFixed(1)}%`;
+      const modelRows = rec.byModel.map((m) =>
+        `  ${m.model.padEnd(28)} computed ${formatCost(m.computedCost).padStart(10)}  reported ${formatCost(m.reportedCost).padStart(10)}  ${sp(m.deltaPct)}`);
+      const driftRows = rec.driftingSessions.slice(0, 15).map((s) =>
+        `  ${s.sessionId.slice(0, 8)}  ${(s.title ?? "(untitled)").slice(0, 40).padEnd(40)}  ${s.projectName.padEnd(20)} computed ${formatCost(s.computedCost)}  reported ${formatCost(s.reportedCost)}  ${sp(s.deltaPct)}`);
+      const text = [
+        `Cost Reconciliation — computed vs Claude Code reported`,
+        ``,
+        `Sessions compared:  ${rec.sessionsCompared}  (${rec.sessionsWithoutReport} without a report, excluded)`,
+        `Computed cost:      ${formatCost(rec.computedCost)}`,
+        `Reported cost:      ${formatCost(rec.reportedCost)}`,
+        `Drift:              ${formatCost(rec.delta)} (${sp(rec.deltaPct)})  — positive = analyzer over-counts`,
+        `Unreported tail:    ${formatCost(rec.unreportedTailCost)}  (turns after the last cost-state flush; excluded)`,
+        ``,
+        `By model:`,
+        ...modelRows,
+        ``,
+        `Sessions drifting more than ${rec.driftThresholdPct}%: ${rec.driftingSessions.length}`,
+        ...(driftRows.length ? driftRows : ["  (none)"]),
+        ``,
+        `Note: reported cost includes requests that never appear in the transcript (titles, classifiers,`,
+        `side queries), so the reported uncached input and Haiku spend run higher than computed.`,
+      ].join("\n");
       return { content: [{ type: "text", text }] };
     }
   );

@@ -1,0 +1,81 @@
+import { test, describe, expect } from "vitest";
+import { buildCostReconciliation, addReportedCost } from "../src/reconcile.js";
+import { emptyMeta } from "../src/parser.js";
+import type { TurnRecord, SessionRecord, ReportedCost } from "../src/types.js";
+
+function turn(model: string, totalCost: number, timestamp = "2026-01-01T00:00:00.000Z"): TurnRecord {
+  return {
+    uuid: Math.random().toString(), parentUuid: null, sessionId: "s", projectKey: "p",
+    timestamp, model,
+    usage: { input_tokens: 0, output_tokens: 0, cache_creation_input_tokens: 0, cache_read_input_tokens: 0 },
+    cost: { inputCost: 0, outputCost: 0, cacheWriteCost: 0, cacheReadCost: 0, totalCost },
+    isSubagent: false, agentId: null, sourceFile: "/f", cacheMissTokens: 0, cacheMissReason: null,
+    ephemeral5mTokens: 0, ephemeral1hTokens: 0, messageId: null, thinkingTokens: 0,
+    promptId: null, promptOrigin: null, toolUseCount: 0, effort: null,
+  };
+}
+
+function reported(byModel: Record<string, number>): ReportedCost {
+  const costUsd = Object.values(byModel).reduce((a, b) => a + b, 0);
+  return {
+    costUsd, apiDurationMs: 0, toolDurationMs: 0, wallDurationMs: 0, linesAdded: 0, linesRemoved: 0, segments: 1, coveredThrough: null,
+    byModel: Object.fromEntries(Object.entries(byModel).map(([m, c]) => [m, { costUsd: c, inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0 }])),
+  };
+}
+
+function session(id: string, turns: TurnRecord[], rc: ReportedCost | null): SessionRecord {
+  return {
+    sessionId: id, projectKey: "p", projectName: "proj", firstTimestamp: "", lastTimestamp: "2026-01-01T00:00:00.000Z",
+    turns, totals: { input_tokens: 0, output_tokens: 0, cache_creation_input_tokens: 0, cache_read_input_tokens: 0 },
+    totalCost: turns.reduce((s, t) => s + t.cost.totalCost, 0), hasSubagents: false, subagentCount: 0,
+    meta: { ...emptyMeta(), reportedCost: rc },
+  };
+}
+
+describe("buildCostReconciliation", () => {
+  test("totals, per-model deltas, drift list; sessions without reported cost excluded", () => {
+    const sessions = [
+      session("a", [turn("opus", 10), turn("sonnet", 2)], reported({ opus: 10, sonnet: 2 })),
+      session("b", [turn("opus", 5)], reported({ opus: 8 })),
+      session("c", [turn("opus", 100)], null),
+    ];
+    const r = buildCostReconciliation(sessions, { driftThresholdPct: 5 });
+    expect(r.sessionsCompared).toBe(2);
+    expect(r.sessionsWithoutReport).toBe(1);
+    expect(r.computedCost).toBeCloseTo(17);
+    expect(r.reportedCost).toBeCloseTo(20);
+    expect(r.deltaPct).toBeCloseTo(-15);
+    expect(r.byModel.find((m) => m.model === "opus")).toMatchObject({ computedCost: 15, reportedCost: 18 });
+    expect(r.driftingSessions.map((s) => s.sessionId)).toEqual(["b"]);
+    expect(r.driftingSessions[0]!.deltaPct).toBeCloseTo(-37.5);
+  });
+
+  test("turns after coveredThrough are excluded and reported as unreported tail", () => {
+    const rc = { ...reported({ opus: 10 }), coveredThrough: "2026-01-02T00:00:00.000Z" };
+    const r = buildCostReconciliation([
+      session("a", [turn("opus", 10, "2026-01-01T00:00:00.000Z"), turn("opus", 4, "2026-01-03T00:00:00.000Z")], rc),
+    ]);
+    expect(r.computedCost).toBeCloseTo(10);
+    expect(r.deltaPct).toBeCloseTo(0);
+    expect(r.unreportedTailCost).toBeCloseTo(4);
+    expect(r.sessions[0]!.coveredThrough).toBe("2026-01-02T00:00:00.000Z");
+  });
+
+  test("empty input", () => {
+    const r = buildCostReconciliation([]);
+    expect(r.sessionsCompared).toBe(0);
+    expect(r.deltaPct).toBe(0);
+  });
+});
+
+describe("addReportedCost", () => {
+  test("null handling and summing", () => {
+    expect(addReportedCost(null, null)).toBeNull();
+    const a = reported({ opus: 1 });
+    expect(addReportedCost(a, null)).toBe(a);
+    const s = addReportedCost(a, reported({ opus: 2, haiku: 1 }))!;
+    expect(s.costUsd).toBe(4);
+    expect(s.segments).toBe(2);
+    expect(s.byModel.opus!.costUsd).toBe(3);
+  });
+});

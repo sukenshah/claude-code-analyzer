@@ -123,6 +123,15 @@ export function SessionPage() {
     cacheReadCost: session.turns.reduce((s, t) => s + t.cost.cacheReadCost, 0),
   };
 
+  // Claude Code's own cost report covers turns up to its last flush; compare like with like.
+  const reported = session.meta.reportedCost ?? null;
+  const coveredThrough = reported?.coveredThrough ?? null;
+  const coveredCost = session.turns
+    .filter((t) => !coveredThrough || t.timestamp <= coveredThrough)
+    .reduce((s, t) => s + t.cost.totalCost, 0);
+  const reportedDeltaPct = reported && reported.costUsd > 0 ? ((coveredCost - reported.costUsd) / reported.costUsd) * 100 : 0;
+  const reportedTail = session.totalCost - coveredCost;
+
   return (
     <div className="page">
       <div className="page-header">
@@ -162,6 +171,16 @@ export function SessionPage() {
           <div className="stat-label">Total Cost</div>
           <div className="stat-value">{fmtCost(session.totalCost)}</div>
         </div>
+        {reported && (
+          <div className="stat-card" title="Claude Code's own cost for this session, compared with turns logged up to its last report">
+            <div className="stat-label">Claude Code reported</div>
+            <div className="stat-value">{fmtCost(reported.costUsd)}</div>
+            <div className="stat-sub">
+              {reportedDeltaPct >= 0 ? "+" : ""}{reportedDeltaPct.toFixed(1)}% drift
+              {reportedTail > 0.005 ? ` · ${fmtCost(reportedTail)} not yet reported` : ""}
+            </div>
+          </div>
+        )}
         {session.meta.limitHitCount > 0 && (
           <div className="stat-card stat-card-limit">
             <div className="stat-label">Limit Reached</div>

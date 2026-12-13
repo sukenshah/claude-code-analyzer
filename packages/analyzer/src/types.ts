@@ -94,6 +94,30 @@ export interface CompactEvent {
   durationMs: number;
 }
 
+// Claude Code's own cost accounting, from `cost-state` records. Cumulative per process
+// (startTime) and reset on resume, so the session value sums the last record of each segment.
+export interface ReportedModelCost {
+  costUsd: number;
+  inputTokens: number;
+  outputTokens: number;
+  cacheReadTokens: number;
+  cacheWriteTokens: number;
+}
+
+export interface ReportedCost {
+  costUsd: number;
+  apiDurationMs: number;
+  toolDurationMs: number;
+  wallDurationMs: number;
+  linesAdded: number;
+  linesRemoved: number;
+  segments: number;
+  // Latest record timestamp logged before the final cost-state record. Turns
+  // after it (a still-running process) are not yet in the report. Null if unknown.
+  coveredThrough: string | null;
+  byModel: Record<string, ReportedModelCost>;
+}
+
 export interface SessionMeta {
   aiTitle: string | null;
   entrypoint: string | null;
@@ -128,6 +152,8 @@ export interface SessionMeta {
   toolErrors: Record<string, number>;
   // User-line toolDenialKind counts (automode-blocked, permission-rule, user-rejected, ...).
   permissionDenials: Record<string, number>;
+  // Claude Code's self-reported cost; null when the log has no cost-state records (older versions).
+  reportedCost?: ReportedCost | null;
 }
 
 export interface ScanEntry {

@@ -187,5 +187,34 @@ describe("parseFile new meta", () => {
     expect(meta.queuedSystemMessages).toBe(2);
     expect(meta.queueAbsorbedMidTurn).toBe(1);
   });
+  test("cost-state: last record per process segment, summed across resumes", async () => {
+    const cs = (startTime: number, cost: number, extra: Record<string, unknown> = {}) => ({
+      type: "cost-state", sessionId: "sess", startTime, totalCostUSD: cost,
+      totalAPIDuration: cost * 10, totalToolDuration: cost * 2, totalDuration: cost * 100,
+      totalLinesAdded: cost, totalLinesRemoved: 1,
+      modelUsage: { "claude-opus-5-5": { costUSD: cost, inputTokens: 1, outputTokens: 2, cacheReadInputTokens: 3, cacheCreationInputTokens: 4 } },
+      ...extra,
+    });
+    const { meta } = await parse([
+      asst("a", "m1", [{ type: "text", text: "x" }], usage(), {}),
+      cs(100, 5), cs(100, 12), cs(200, 3),
+      { ...asst("bb", "m2", [{ type: "text", text: "y" }]), timestamp: "2025-02-01T00:00:00.000Z" },
+      cs(200, 7),
+      { ...asst("ccc", "m3", [{ type: "text", text: "z" }]), timestamp: "2025-03-01T00:00:00.000Z" },
+    ]);
+    const r = meta.reportedCost!;
+    expect(r.costUsd).toBeCloseTo(19);
+    expect(r.segments).toBe(2);
+    expect(r.apiDurationMs).toBeCloseTo(190);
+    expect(r.linesAdded).toBe(19);
+    expect(r.linesRemoved).toBe(2);
+    expect(r.coveredThrough).toBe("2025-02-01T00:00:00.000Z");
+    expect(r.byModel["claude-opus-5-5"]).toEqual({ costUsd: 19, inputTokens: 2, outputTokens: 4, cacheReadTokens: 6, cacheWriteTokens: 8 });
+  });
+
+  test("cost-state absent: reportedCost is null", async () => {
+    const { meta } = await parse([asst("a", "m1", [{ type: "text", text: "hi" }])]);
+    expect(meta.reportedCost).toBeNull();
+  });
 });
 
