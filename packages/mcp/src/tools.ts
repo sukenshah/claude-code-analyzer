@@ -3,7 +3,7 @@ import { join } from "path";
 import { homedir } from "os";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
-import { analyze, formatCost, simulateCost, isKnownModel, getActiveSessions, buildEfficiencyInsights, buildCostReconciliation, buildSubagentAnalytics, buildSkillAnalytics, buildArtifactAnalytics, searchPrompts, buildInstructionLoadAnalytics, readProjectMemory, resolveClaudeProjectsDir, getProjectName } from "@claude-analyzer/analyzer";
+import { analyze, formatCost, simulateCost, isKnownModel, getActiveSessions, buildEfficiencyInsights, buildCostReconciliation, buildSubagentAnalytics, buildSkillAnalytics, buildArtifactAnalytics, buildBackgroundAnalytics, searchPrompts, buildInstructionLoadAnalytics, readProjectMemory, resolveClaudeProjectsDir, getProjectName } from "@claude-analyzer/analyzer";
 import type { AnalysisResult } from "@claude-analyzer/analyzer";
 
 let cachedResult: AnalysisResult | null = null;
@@ -1358,6 +1358,49 @@ export function registerTools(server: McpServer): void {
         ``,
         `Artifacts by producing-prompt cost (per-artifact costs overlap when a prompt touched several):`,
         ...(rows.length ? rows : ["  (none)"]),
+      ].join("\n");
+      return { content: [{ type: "text", text }] };
+    }
+  );
+
+  // ── get_background_tasks ─────────────────────────────────────────────────────
+
+  server.registerTool(
+    "get_background_tasks",
+    {
+      description:
+        "Background work: background shell/agent tasks (status, success rate, duration median/p90), scheduled/cron task fires, " +
+        "jobs from ~/.claude/jobs, and the cost of prompts triggered by task notifications and scheduled fires.",
+      inputSchema: {
+        project: z.string().optional().describe("Project name/path substring to filter. Omit for all projects."),
+        days: z.number().optional().default(0).describe("Lookback window in days by session last activity (default 0 = all time)."),
+        limit: z.number().optional().default(20).describe("Max recent tasks to list (default 20)."),
+      },
+    },
+    async (input) => {
+      const result = await getResult();
+      const b = buildBackgroundAnalytics(result.sessions.values(), { days: input.days, project: input.project, limit: input.limit });
+      if (b.sessionsInScope === 0) return { content: [{ type: "text", text: "No sessions found in scope." }] };
+      const dur = (ms: number) => (ms >= 60000 ? `${(ms / 60000).toFixed(1)}m` : `${(ms / 1000).toFixed(1)}s`);
+      const kindRows = b.byKind.map((k) => `  ${k.kind.padEnd(10)} ${String(k.count).padStart(4)} tasks  ${k.completed} ok / ${k.failed} failed / ${k.running} running  median ${dur(k.medianMs)}  p90 ${dur(k.p90Ms)}`);
+      const jobRows = b.jobs.slice(0, 15).map((j) => `  ${j.name.slice(0, 30).padEnd(30)} ${String(j.fires).padStart(4)} fires  ${formatCost(j.cost).padStart(10)}  ${j.schedule ?? "-"}${j.state ? `  [${j.state}${j.enabled === false ? ", disabled" : ""}]` : ""}${j.inJobsDir ? "" : "  (log only)"}`);
+      const taskRows = b.tasks.map((t) => `  ${t.kind.padEnd(8)} ${t.status.padEnd(10)} ${t.durationMs != null ? dur(t.durationMs).padStart(8) : "       -"}  ${t.projectName}  ${t.startTs ?? ""}`);
+      const text = [
+        `Background Tasks & Scheduling${input.project ? ` (project: ${input.project})` : ""}${input.days ? ` (last ${input.days}d)` : ""}`,
+        ``,
+        `Sessions:   ${b.sessionsInScope} (${b.sessionsWithTasks} ran background tasks)`,
+        `Tasks:      ${b.totalTasks}${b.successRate != null ? `, success rate ${(b.successRate * 100).toFixed(0)}%` : ""}${b.duration.count ? `, duration median ${dur(b.duration.medianMs)} / p90 ${dur(b.duration.p90Ms)}` : ""}`,
+        `Task-notification prompts: ${b.taskNotificationPrompts.prompts}, ${formatCost(b.taskNotificationPrompts.cost)} (${formatCost(b.taskNotificationPrompts.avgCostPerPrompt)} avg)`,
+        `Scheduled prompts:         ${b.scheduledPrompts.prompts}, ${formatCost(b.scheduledPrompts.cost)} (${formatCost(b.scheduledPrompts.avgCostPerPrompt)} avg); ${b.totalFires} fires logged`,
+        ``,
+        `By kind:`,
+        ...(kindRows.length ? kindRows : ["  (none)"]),
+        ``,
+        `Jobs / scheduled tasks:`,
+        ...(jobRows.length ? jobRows : ["  (none)"]),
+        ``,
+        `Recent tasks:`,
+        ...(taskRows.length ? taskRows : ["  (none)"]),
       ].join("\n");
       return { content: [{ type: "text", text }] };
     }

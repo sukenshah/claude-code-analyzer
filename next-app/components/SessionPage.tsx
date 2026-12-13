@@ -211,6 +211,21 @@ export function SessionPage() {
               <span className="meta-value">{session.meta.permissionMode}</span>
             </div>
           )}
+          {(session.meta.backgroundTasks?.length ?? 0) > 0 && (
+            <div className="meta-row">
+              <span className="meta-label">Background tasks</span>
+              <span className="meta-value">
+                {session.meta.backgroundTasks!.length} · {session.meta.backgroundTasks!.filter((t) => t.status === "completed").length} completed
+                · {session.meta.backgroundTasks!.filter((t) => ["failed", "killed", "error", "timeout"].includes(t.status)).length} failed
+              </span>
+            </div>
+          )}
+          {(session.meta.scheduledFires?.length ?? 0) > 0 && (
+            <div className="meta-row">
+              <span className="meta-label">Scheduled fires</span>
+              <span className="meta-value">{session.meta.scheduledFires!.length}</span>
+            </div>
+          )}
           {(session.meta.apiErrorCount ?? 0) > 0 && (
             <div className="meta-row">
               <span className="meta-label">API errors</span>

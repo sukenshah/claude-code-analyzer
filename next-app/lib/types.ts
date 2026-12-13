@@ -53,6 +53,8 @@ export interface SessionMeta {
   compactEvents: CompactEvent[];
   limitHitCount: number;
   apiErrorCount?: number;
+  backgroundTasks?: { id: string; kind: string; status: string; startTs?: string; endTs?: string; durationMs?: number; description?: string }[];
+  scheduledFires?: { ts: string; schedule?: string; taskId?: string; promptId?: string }[];
   turnDurationsMs?: number[];
   latency?: { main: LatencyPart; subagent: LatencyPart };
   toolCalls?: Record<string, number>;

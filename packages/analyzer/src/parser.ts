@@ -3,7 +3,8 @@ import { createInterface } from "readline";
 import { calculateCost, estimateCacheMissCost } from "./cost.js";
 import { addReportedCost } from "./reconcile.js";
 import { CHARS_PER_TOKEN } from "./claude-md.js";
-import type { ArtifactMeta, TurnRecord, ScanEntry, SessionMeta, LatencyMeta, LatencyPart, CompactEvent, ReportedCost, TimelineEvent, SkillInvocation, SkillMeta, InstructionLoad } from "./types.js";
+import { recordTaskStatus, recordScheduledFire, recordCronCarry } from "./background.js";
+import type { CronTaskMeta, BackgroundTaskMeta, ScheduledFireMeta, ArtifactMeta, TurnRecord, ScanEntry, SessionMeta, LatencyMeta, LatencyPart, CompactEvent, ReportedCost, TimelineEvent, SkillInvocation, SkillMeta, InstructionLoad } from "./types.js";
 
 interface RawUsage {
   input_tokens?: number;
@@ -235,6 +236,9 @@ export function emptyMeta(): SessionMeta {
     skills: emptySkills(),
     instructionLoads: [],
     artifacts: [],
+    backgroundTasks: [],
+    scheduledFires: [],
+    cronTasks: [],
   };
 }
 
@@ -320,6 +324,9 @@ export async function parseFile(entry: ScanEntry): Promise<{ turns: TurnRecord[]
   const skills = meta.skills!;
   const instructionLoads = meta.instructionLoads!;
   const skillNamesListed = new Set<string>();
+  const bgTasks = new Map<string, BackgroundTaskMeta>();
+  const fires: ScheduledFireMeta[] = [];
+  const cronTasks = new Map<string, CronTaskMeta>();
   const attachmentSkillSeen = new Set<string>();
   const skillToolIds = new Set<string>();
   const artifactEntries: ArtifactMeta[] = [];
@@ -420,6 +427,15 @@ export async function parseFile(entry: ScanEntry): Promise<{ turns: TurnRecord[]
           ts, path: a.path, kind: instructionKind(a.path), scope: "nested", chars, trigger: "nested", isSubagent: !!entry.isSubagent,
         });
       }
+    }
+
+    // Background tasks (task_status attachments) and scheduled/cron fires.
+    if (parsed.type === "attachment" && parsed.attachment?.type === "task_status") {
+      recordTaskStatus(bgTasks, parsed.attachment as unknown as Record<string, unknown>, parsed.timestamp ?? lastSeenTimestamp ?? "");
+    } else if (parsed.type === "attachment" && parsed.attachment?.type === "session_cron_carry") {
+      recordCronCarry(cronTasks, parsed.attachment as unknown as Record<string, unknown>);
+    } else if (parsed.type === "system" && parsed.subtype === "scheduled_task_fire") {
+      recordScheduledFire(fires, parsed as unknown as Record<string, unknown>, parsed.timestamp ?? lastSeenTimestamp ?? "");
     }
 
     // invoked_skills is a cumulative snapshot re-sent after compaction/resume: keep the first sighting per skill per file.
@@ -732,6 +748,9 @@ export async function parseFile(entry: ScanEntry): Promise<{ turns: TurnRecord[]
   meta.mcpTools = [...mcpToolSet];
   for (const e of artifactEntries) e.title = e.title ?? artifactTitles.get(e.slug);
   meta.artifacts = mergeArtifactLists(artifactEntries);
+  meta.backgroundTasks = [...bgTasks.values()];
+  meta.scheduledFires = fires;
+  meta.cronTasks = [...cronTasks.values()];
   skills.listing.names = [...skillNamesListed];
   for (const c of meta.compactEvents) {
     timeline.push({ ts: c.timestamp, kind: "compaction", trigger: c.trigger, preTokens: c.preTokens, postTokens: c.postTokens });

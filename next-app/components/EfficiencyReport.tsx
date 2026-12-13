@@ -6,6 +6,7 @@ import { CostReconciliation } from "./CostReconciliation";
 import { SubagentAnalytics } from "./SubagentAnalytics";
 import { SkillAnalytics } from "./SkillAnalytics";
 import { ArtifactAnalytics } from "./ArtifactAnalytics";
+import { BackgroundTasks } from "./BackgroundTasks";
 
 interface LatencyThread {
   thinkingMs: number;
@@ -256,6 +257,7 @@ export function EfficiencyReport() {
       <SubagentAnalytics />
       <SkillAnalytics />
       <ArtifactAnalytics />
+      <BackgroundTasks />
 
       {/* Context size */}
       {data.context && data.context.buckets?.some((b) => b.turns > 0) && (

@@ -207,10 +207,10 @@ describe("cutoffDate", () => {
 // ─── Tool registration ────────────────────────────────────────────────────────
 
 describe("registerTools", () => {
-  test("registers exactly 19 tools", () => {
+  test("registers exactly 20 tools", () => {
     const server = new MockServer();
     registerTools(server as unknown as McpServer);
-    expect(server.registered().length).toBe(19);
+    expect(server.registered().length).toBe(20);
   });
 
   test("registers expected tool names, no forecast tool", () => {
@@ -235,6 +235,7 @@ describe("registerTools", () => {
     expect(names).toContain("get_memory_overview");
     expect(names).toContain("get_skill_analytics");
     expect(names).toContain("get_artifact_analytics");
+    expect(names).toContain("get_background_tasks");
     expect(names).toContain("search_prompt_history");
     expect(names).not.toContain("get_cost_forecast");
   });
@@ -832,6 +833,35 @@ describe("get_artifact_analytics", () => {
     const server = new MockServer();
     registerTools(server as unknown as McpServer);
     expect(await server.text("get_artifact_analytics", { days: 0, project: "zzz-none" })).toContain("No sessions");
+  });
+});
+
+describe("get_background_tasks", () => {
+  test("reports tasks and scheduled prompt cost", async () => {
+    process.env.CLAUDE_JOBS_DIR = "/nonexistent-jobs-dir";
+    const turn = makeTurn({ promptId: "p1", promptOrigin: "task_notification" });
+    const backgroundTasks = [
+      { id: "a", kind: "shell", status: "completed", durationMs: 4000 },
+      { id: "b", kind: "agent", status: "failed", durationMs: 9000 },
+    ];
+    const session = makeSession({ turns: [turn], meta: { ...EMPTY_META, backgroundTasks, scheduledFires: [{ ts: "2024-06-15T10:00:00.000Z", taskId: "job1" }] } });
+    const project = makeProject({ sessions: [session] });
+    setCachedResult(makeResult({ projects: new Map([[project.projectKey, project]]), sessions: new Map([[session.sessionId, session]]) }));
+    const server = new MockServer();
+    registerTools(server as unknown as McpServer);
+    const text = await server.text("get_background_tasks", { days: 0 });
+    delete process.env.CLAUDE_JOBS_DIR;
+    expect(text).toContain("success rate 50%");
+    expect(text).toContain("Task-notification prompts: 1");
+    expect(text).toContain("job1");
+    expect(text).toContain("shell");
+  });
+
+  test("no sessions in scope", async () => {
+    setCachedResult(makeResult());
+    const server = new MockServer();
+    registerTools(server as unknown as McpServer);
+    expect(await server.text("get_background_tasks", { days: 0, project: "zzz-none" })).toContain("No sessions");
   });
 });
 

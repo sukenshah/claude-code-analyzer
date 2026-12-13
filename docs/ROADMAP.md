@@ -111,7 +111,7 @@ Show Claude Code's self-reported session cost next to our computed cost; flag dr
 | 2.3 | Real CLAUDE.md load tracking (was #8) | done | `attachment/nested_memory`, `instructions` |
 | 2.4 | Artifact tracking (was #10) | done | `frame-link`, `artifact-*` ledgers |
 | 2.5 | Prompt history search (was #11) | done | `~/.claude/history.jsonl` |
-| 2.6 | Background tasks & scheduling (was #9) — after 2.5 | in progress | `attachment/task_status`, `system/scheduled_task_fire`, `session_cron_carry`, `~/.claude/jobs/*` |
+| 2.6 | Background tasks & scheduling (was #9) — after 2.5 | done | `attachment/task_status`, `system/scheduled_task_fire`, `session_cron_carry`, `~/.claude/jobs/*` |
 
 ---
 
@@ -173,3 +173,6 @@ chosen direction. Starts after Phase 3, or earlier if you want new pages built i
 
 ### Log — 2.5 Prompt history search
 - 2026-12-13: Shipped. `readPromptHistory` / `searchPrompts` over `~/.claude/history.jsonl` (979 lines: display, pastedContents, timestamp ms, project cwd, sessionId) — in-memory, no FTS needed. `/history` page, `/api/history`, MCP `search_prompt_history`. Every line has a sessionId (100% linked); prompt cost joins nearest timeline prompt event within 2 min — 58% coverage (typed time vs logged time drift). Could raise coverage by matching text instead of time.
+
+### Log — 2.6 Background tasks & scheduling
+- 2026-12-13: Shipped. `SessionMeta.backgroundTasks` (task_status: local_bash→shell, local_agent→agent), `scheduledFires` (scheduled_task_fire), `cronTasks` (session_cron_carry — only source of cron definitions); schema 13. `~/.claude/jobs/<id>` is daemon session state, not cron. `buildBackgroundAnalytics`, MCP `get_background_tasks`, efficiency card + session rows. Real data: 26 tasks (18 agent, 8 shell), 38 fires; task_notification prompts $113, scheduled prompts $74. Gaps: shell tasks never log a terminal status (no success/duration); fires carry no promptId so per-job cost ≈0 — could join fire → next scheduled-origin prompt by time.

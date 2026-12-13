@@ -193,6 +193,38 @@ export interface SessionMeta {
   instructionLoads?: InstructionLoad[];
   // Artifacts (published pages/docs) this session touched via artifact tools and frame-link records, keyed by slug.
   artifacts?: ArtifactMeta[];
+  // Background shell/agent tasks seen via task_status attachments, deduped by task id (latest status wins).
+  backgroundTasks?: BackgroundTaskMeta[];
+  // Scheduled/cron task fires (system/scheduled_task_fire records), bounded.
+  scheduledFires?: ScheduledFireMeta[];
+  // Cron task definitions carried across resume (session_cron_carry attachments), deduped by id.
+  cronTasks?: CronTaskMeta[];
+}
+
+export interface CronTaskMeta {
+  id: string;
+  cron: string;
+  recurring?: boolean;
+  createdAt?: string;
+}
+
+export interface BackgroundTaskMeta {
+  id: string;
+  // shell | agent | other kinds as reported (taskType normalised: local_bash -> shell, local_agent/remote_agent -> agent)
+  kind: string;
+  // running | completed | failed | killed | ... as reported
+  status: string;
+  startTs?: string;
+  endTs?: string;
+  durationMs?: number;
+  description?: string;
+}
+
+export interface ScheduledFireMeta {
+  ts: string;
+  schedule?: string;
+  taskId?: string;
+  promptId?: string;
 }
 
 export interface ArtifactMeta {

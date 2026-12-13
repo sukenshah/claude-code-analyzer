@@ -71,6 +71,7 @@ To use from another project, add to their `.mcp.json`:
 - `search_prompt_history` — search everything typed to Claude Code (history.jsonl) by text/regex, project, days; hits link to the session and prompt cost
 - `get_artifact_analytics` — artifact tracking: published pages/docs per session, versions, cost of the prompts that produced them
 - `get_memory_overview` — auto-memory per project: counts by type, token size, index tokens per session, dead links / unindexed memories
+- `get_background_tasks` — background shell/agent tasks (status, success rate, duration), scheduled fires, ~/.claude/jobs, cost of task-notification/scheduled prompts
 - `refresh_cache` — re-scan JSONL files
 
 
@@ -85,6 +86,7 @@ JSONL files read from `~/.claude/projects/`. Cache stored at `~/.claude-analyzer
 ## Glossary
 
 - **Auto memory**: notes Claude Code saves per project in `~/.claude/projects/<key>/memory/*.md` (YAML frontmatter: `name`, `description`, `type` top-level or under `metadata`, optional `originSessionId`), indexed by `MEMORY.md`. The index is loaded into every session; topic files are read on demand. Parsed by `readProjectMemory`.
+- **Background task**: a shell command or agent Claude Code runs in the background, tracked by `task_status` attachments (`taskId`, `taskType`, `status`, `description`) and stored deduped by id as `SessionMeta.backgroundTasks` (kind shell/agent, latest status, start/end, duration). Its completion often starts a `task_notification`-origin prompt; cost is attributed through those prompts.
 - **Cache efficiency**: ratio of cache-read tokens to total input tokens for a session; higher means cheaper per-token cost, driven by prompt caching and CLAUDE.md size.
 - **Cache-miss waste**: dollars lost when tokens that should have hit the prompt cache were re-billed at the cache-write rate instead of the cache-read rate; sourced from per-turn `message.diagnostics.cache_miss_reason` and grouped by invalidation reason (e.g. `tools_changed`).
 - **Cost reconciliation**: comparison of the analyzer's token-priced cost with Claude Code's own `cost-state` figure. `cost-state` is cumulative per process (`startTime`) and resets on resume, so a session's reported cost sums the last record of each segment. Each segment keeps a coverage window `[startTime, coveredThrough]` (process start to the latest record before its last flush); turns inside no window — a still-running process, or one that crashed before flushing — are the "unreported tail", not drift. Computed per session by `reconcileSession` (used by `buildCostReconciliation` and the session API).
@@ -114,6 +116,7 @@ JSONL files read from `~/.claude/projects/`. Cache stored at `~/.claude-analyzer
 - **Permission decision**: per tool call, whether it was auto-approved by config, manually approved by the user, or rejected.
 - **Bash health**: Bash calls that timed out or produced output too large to keep inline.
 - **Project**: a top-level grouping = one Claude Code workspace/directory; aggregates its sessions and tracks cost, CLAUDE.md files, and context-limit hits. Project key derived from the `~/.claude/projects/` directory name.
+- **Scheduled fire**: one firing of a scheduled/cron task, from a `system/scheduled_task_fire` record (`SessionMeta.scheduledFires`); the prompt it starts has origin `scheduled`. Jobs themselves are listed from `~/.claude/jobs/<id>/state.json` (`CLAUDE_JOBS_DIR` overrides) by `readScheduledJobs`.
 - **Session**: one conversation context within a project; aggregates turns and session-level metrics (compaction events, limit hits, subagent presence).
 - **ROI (return on investment)**: spend reframed as value delivered — cost per commit, per file modified, per 100 lines changed, lines per dollar, and cost per active minute; computed by joining session-meta activity counts with parsed cost.
 - **Session quality**: the composite of success rate, friction, interruptions, outcome/helpfulness distributions, and feature adoption derived from facet + session-meta files.

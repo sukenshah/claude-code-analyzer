@@ -2,6 +2,7 @@ import { sumUsage, sumCost } from "./cost.js";
 import { getProjectName, getProjectPath } from "./scanner.js";
 import { scanClaudeMd } from "./claude-md.js";
 import { emptyMeta, emptyLatency, emptyLatencyPart, emptySkills, MAX_INSTRUCTION_LOADS, mergeArtifactLists } from "./parser.js";
+import { mergeBackgroundTasks, mergeScheduledFires, mergeCronTasks } from "./background.js";
 import { addReportedCost } from "./reconcile.js";
 import type { LatencyMeta, LatencyPart, TurnRecord, SessionRecord, ProjectRecord, GlobalSummary, DailyStats, SessionMeta, SkillMeta, InstructionLoad } from "./types.js";
 
@@ -95,6 +96,9 @@ export function mergeMeta(a: SessionMeta, b: SessionMeta): SessionMeta {
     skills: mergeSkills(a.skills, b.skills),
     instructionLoads: mergeInstructionLoads(a.instructionLoads, b.instructionLoads),
     artifacts: mergeArtifactLists(a.artifacts, b.artifacts),
+    backgroundTasks: mergeBackgroundTasks(a.backgroundTasks, b.backgroundTasks),
+    scheduledFires: mergeScheduledFires(a.scheduledFires, b.scheduledFires),
+    cronTasks: mergeCronTasks(a.cronTasks, b.cronTasks),
     thinkingDrops: [...(a.thinkingDrops ?? []), ...(b.thinkingDrops ?? [])].sort((x, y) => x.timestamp.localeCompare(y.timestamp)),
   };
 }
