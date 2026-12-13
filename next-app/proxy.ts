@@ -7,7 +7,7 @@ const LOCAL_HOSTS = new Set(["localhost", "127.0.0.1", "[::1]"]);
  * Block cross-site access to the local API. Browsers always send Sec-Fetch-Site / Origin on cross-origin requests
  * (even no-cors ones), while curl and the MCP server send neither and pass.
  */
-export function middleware(req: NextRequest) {
+export function proxy(req: NextRequest) {
   const deny = () => NextResponse.json({ error: "Only local same-origin requests are allowed" }, { status: 403 });
 
   // DNS rebinding: an attacker domain resolved to 127.0.0.1 is "same-origin" to the browser, but its Host header

@@ -41,13 +41,19 @@ const env = {
   NEXT_TELEMETRY_DISABLED: "1",
 };
 const nextDir = join(ROOT, "next-app");
-const nextBin = createRequire(join(nextDir, "package.json")).resolve("next/dist/bin/next");
-if (rebuild || !existsSync(join(nextDir, DIST, "BUILD_ID"))) {
-  console.log("Building the demo bundle (first run only; use --rebuild to refresh)...");
+const nextRequire = createRequire(join(nextDir, "package.json"));
+const nextBin = nextRequire.resolve("next/dist/bin/next");
+// A bundle built by another Next version won't start (e.g. after a dependency upgrade), so rebuild when it changes.
+const nextVersion = nextRequire("next/package.json").version;
+const versionFile = join(nextDir, DIST, "next-version");
+const builtWith = existsSync(versionFile) ? readFileSync(versionFile, "utf8").trim() : null;
+if (rebuild || !existsSync(join(nextDir, DIST, "BUILD_ID")) || builtWith !== nextVersion) {
+  console.log("Building the demo bundle (first run or after a Next upgrade; use --rebuild to refresh)...");
   // next build rewrites these two tracked files for the custom distDir; put them back afterwards.
   const touched = ["next-env.d.ts", "tsconfig.json"].map((f) => [join(nextDir, f), readFileSync(join(nextDir, f), "utf8")]);
   run("node", [nextBin, "build"], { cwd: nextDir, env });
   for (const [f, c] of touched) writeFileSync(f, c);
+  writeFileSync(versionFile, nextVersion);
 }
 
 // 3. Serve.

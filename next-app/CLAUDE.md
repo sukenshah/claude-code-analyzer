@@ -18,7 +18,7 @@ Next.js (app router) UI + API routes, port 3737. Reads the analyzer in-process; 
 `lib/server/cache.ts` holds one scan state on `globalThis` (single in-flight promise shared by data APIs, refresh and `/api/scan-status`). The first-run `ScanSplash` polls `/api/scan-status` for `getScanProgress()`. Don't start independent `analyze()` calls from routes; go through this module.
 
 ## Security (never weaken)
-- `middleware.ts` rejects non-loopback `Host` headers on every route (DNS rebinding) and cross-site `Sec-Fetch-Site`/`Origin` on `/api/*`. Keep new routes behind it; don't widen `LOCAL_HOSTS`.
+- `proxy.ts` (Next 16's renamed middleware) rejects non-loopback `Host` headers on every route (DNS rebinding) and cross-site `Sec-Fetch-Site`/`Origin` on `/api/*`. Keep new routes behind it; don't widen `LOCAL_HOSTS`.
 - Any markdown -> HTML goes through `renderMarkdown` (`lib/markdown.ts`, server-side, sanitised with DOMPurify); render with `Prose`. Never `dangerouslySetInnerHTML` raw strings.
 - External links go through `safeHref` (`lib/url.ts`; allows http(s) only).
 - Plans and memory routes read private files: keep path handling confined to their directories.
