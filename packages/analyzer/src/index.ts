@@ -19,6 +19,8 @@ export { buildSkillAnalytics } from "./skills.js";
 export type { SkillAnalytics, SkillRow, SkillPluginRow, SkillListingOverhead, UnusedSkillRow } from "./skills.js";
 export { buildArtifactAnalytics } from "./artifacts.js";
 export type { ArtifactAnalytics, ArtifactRow, ArtifactSessionRow } from "./artifacts.js";
+export { readPromptHistory, searchPrompts, encodeProjectKey, resolveHistoryFile } from "./history.js";
+export type { HistoryEntry, PromptHit, PromptSearchOptions, PromptSearchResult } from "./history.js";
 export { skillPlugin } from "./parser.js";
 export { buildInstructionLoadAnalytics } from "./instruction-loads.js";
 export type { InstructionLoadAnalytics, InstructionFileRow, ProjectInstructionLoads } from "./instruction-loads.js";

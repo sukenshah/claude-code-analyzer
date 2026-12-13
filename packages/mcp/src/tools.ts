@@ -3,7 +3,7 @@ import { join } from "path";
 import { homedir } from "os";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
-import { analyze, formatCost, simulateCost, isKnownModel, getActiveSessions, buildEfficiencyInsights, buildCostReconciliation, buildSubagentAnalytics, buildSkillAnalytics, buildArtifactAnalytics, buildInstructionLoadAnalytics, readProjectMemory, resolveClaudeProjectsDir, getProjectName } from "@claude-analyzer/analyzer";
+import { analyze, formatCost, simulateCost, isKnownModel, getActiveSessions, buildEfficiencyInsights, buildCostReconciliation, buildSubagentAnalytics, buildSkillAnalytics, buildArtifactAnalytics, searchPrompts, buildInstructionLoadAnalytics, readProjectMemory, resolveClaudeProjectsDir, getProjectName } from "@claude-analyzer/analyzer";
 import type { AnalysisResult } from "@claude-analyzer/analyzer";
 
 let cachedResult: AnalysisResult | null = null;
@@ -1527,6 +1527,43 @@ export function registerTools(server: McpServer): void {
         ...(goalRows.length === 0 ? ["  (no goal-category data)"] : goalRows),
       ].join("\n");
 
+      return { content: [{ type: "text", text }] };
+    }
+  );
+
+  // ── search_prompt_history ────────────────────────────────────────────────────
+
+  server.registerTool(
+    "search_prompt_history",
+    {
+      description:
+        "Search everything typed to Claude Code (~/.claude/history.jsonl) across all projects. Case-insensitive substring " +
+        "by default (or regex). Each hit shows date, project, the prompt text, the linked session id and, when a prompt-level " +
+        "match exists, that prompt's cost.",
+      inputSchema: {
+        query: z.string().describe("Text to search for (empty lists the most recent prompts)."),
+        project: z.string().optional().describe("Project name/path substring to filter. Omit for all projects."),
+        days: z.number().optional().default(0).describe("Lookback window in days (default 0 = all time)."),
+        limit: z.number().optional().default(20).describe("Max hits to list (default 20)."),
+        regex: z.boolean().optional().default(false).describe("Treat query as a regular expression."),
+      },
+    },
+    async (input) => {
+      const result = await getResult();
+      const r = searchPrompts(input.query, { project: input.project, days: input.days, limit: input.limit, regex: input.regex, sessions: result.sessions.values() });
+      if (r.error) return { content: [{ type: "text", text: r.error }] };
+      if (r.total === 0) return { content: [{ type: "text", text: "No matching prompts found." }] };
+      const linked = r.hits.filter((h) => h.sessionId).length;
+      const rows = r.hits.map((h) => {
+        const text = h.text.replace(/\s+/g, " ").slice(0, 200);
+        const cost = h.promptCost !== undefined ? `  prompt cost ${formatCost(h.promptCost)}` : "";
+        return `  ${new Date(h.ts).toISOString().slice(0, 16).replace("T", " ")}  ${h.projectName}${h.sessionId ? `  session ${h.sessionId}` : ""}${cost}\n    ${text}`;
+      });
+      const text = [
+        `Prompt history: ${r.total} match${r.total === 1 ? "" : "es"}, showing ${r.hits.length} (${linked} linked to a session)`,
+        ``,
+        ...rows,
+      ].join("\n");
       return { content: [{ type: "text", text }] };
     }
   );

@@ -18,7 +18,7 @@ Local app to inspect Claude Code JSONL session logs for token usage and cost per
 
 ```
 packages/analyzer/   Core JSONL parser + SQLite cache (~/.claude-analyzer/cache.db)
-packages/mcp/        MCP server (18 tools, stdio transport)
+packages/mcp/        MCP server (19 tools, stdio transport)
 next-app/            Next.js app — API routes + React UI (localhost:3737)
 ```
 
@@ -68,6 +68,7 @@ To use from another project, add to their `.mcp.json`:
 - `get_subagent_analytics` — subagent cost by type, requested vs actual model, mismatches, no-finished-flag agents, top agents (reads agent `.meta.json`)
 - `get_cost_reconciliation` — computed cost vs Claude Code's self-reported cost (cost-state), per model and per session drift
 - `get_skill_analytics` — skill/plugin ROI: invocations, cost of prompts that used each skill, plugin rollup, skill-listing context overhead, listed-but-never-invoked skills
+- `search_prompt_history` — search everything typed to Claude Code (history.jsonl) by text/regex, project, days; hits link to the session and prompt cost
 - `get_artifact_analytics` — artifact tracking: published pages/docs per session, versions, cost of the prompts that produced them
 - `get_memory_overview` — auto-memory per project: counts by type, token size, index tokens per session, dead links / unindexed memories
 - `refresh_cache` — re-scan JSONL files
@@ -94,6 +95,7 @@ JSONL files read from `~/.claude/projects/`. Cache stored at `~/.claude-analyzer
 - **Ephemeral cache TTL**: the time-to-live bucket (5-minute vs 1-hour) a cache-creation token was written under. Priced separately: 5-minute writes at 1.25x input, 1-hour writes at 2x input.
 - **Entrypoint**: how a session was started (e.g. CLI command, a specific skill), extracted into session metadata for classification.
 - **Latency breakdown**: where agent time goes, stored as `SessionMeta.latency = { main, subagent }` (each a `LatencyPart`). Main-thread files and subagent files are kept apart because subagents run in parallel with the main thread. Per part: `thinkingMs` (sum of `thinkingDurationMs` on thinking-block lines), `toolInputStreamMs` (sum of `toolInputStreamMs` on tool_use lines; the model writing tool arguments), `toolExecMs` (summed per call: timestamp of the user line carrying a `tool_result` minus the assistant line carrying its `tool_use`, matched by id, with per-tool count/total/max in `toolExecByTool`) and `toolExecWallMs` (wall-clock union of those intervals within a file, so parallel calls count once). Negative deltas and gaps over 30 minutes (session breaks, resumed sessions) are dropped and counted in `toolExecIgnored`. Shares use the main thread only and only sessions that have `turnDurationsMs` (`coveredSessions`; others are counted in `uncoveredSessions`): thinking, streaming and `toolExecWallMs` as % of summed `turnDurationsMs`. They overlap only approximately (thinking and streaming happen inside API time), and tool exec includes permission/question waits. Subagent time is reported separately and is not part of the shares. The per-tool table sums per-call time across main and subagents, so parallel calls overlap there. Claude Code's own `reportedCost` API/tool split is shown alongside. Surfaced as `EfficiencyInsights.latency`.
+- **Prompt history**: `~/.claude/history.jsonl` (override `CLAUDE_HISTORY_FILE`), one line per message typed in the CLI (`display`, `timestamp` ms, `project` cwd, `sessionId`). `searchPrompts` matches text and links each hit to a session (explicit `sessionId`, else same project + time range) and, via the nearest `timeline` prompt event within 2 minutes, to a `promptId` and its cost. Project key = cwd with every non-alphanumeric char replaced by `-`.
 - **Hook overhead**: total count, failure count, and wall-clock time added by lifecycle hooks, aggregated from `hook_success` / `hook_non_blocking_error` / `async_hook_response` attachment records plus `system/stop_hook_summary` records for Stop hooks (count and errors only, no duration).
 - **Facet**: session-quality data Claude Code writes to `~/.claude/usage-data/facets/` — outcome, helpfulness, session type, friction types, primary success, summary. Source for all quality metrics.
 - **Feature adoption**: share of sessions that used a given Claude Code capability (subagents, MCP tools, web search/fetch); an ecosystem-maturity metric.

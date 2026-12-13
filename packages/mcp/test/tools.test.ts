@@ -1,4 +1,7 @@
-import { test, describe, beforeEach, expect } from "vitest";
+import { test, describe, beforeEach, afterEach, expect } from "vitest";
+import { mkdtempSync, writeFileSync, rmSync } from "fs";
+import { tmpdir } from "os";
+import { join } from "path";
 import { fmtTokens, cutoffDate, setCachedResult, registerTools } from "../src/tools.js";
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import type {
@@ -204,10 +207,10 @@ describe("cutoffDate", () => {
 // ─── Tool registration ────────────────────────────────────────────────────────
 
 describe("registerTools", () => {
-  test("registers exactly 18 tools", () => {
+  test("registers exactly 19 tools", () => {
     const server = new MockServer();
     registerTools(server as unknown as McpServer);
-    expect(server.registered().length).toBe(18);
+    expect(server.registered().length).toBe(19);
   });
 
   test("registers expected tool names, no forecast tool", () => {
@@ -232,6 +235,7 @@ describe("registerTools", () => {
     expect(names).toContain("get_memory_overview");
     expect(names).toContain("get_skill_analytics");
     expect(names).toContain("get_artifact_analytics");
+    expect(names).toContain("search_prompt_history");
     expect(names).not.toContain("get_cost_forecast");
   });
 });
@@ -855,5 +859,37 @@ describe("get_context_limit_stats instruction loads", () => {
     registerTools(server as unknown as McpServer);
     const text = await server.text("get_context_limit_stats", {});
     expect(text).toContain("no logged loads; disk estimate");
+  });
+});
+
+describe("search_prompt_history", () => {
+  const prev = process.env.CLAUDE_HISTORY_FILE;
+  let dir: string;
+  beforeEach(() => {
+    dir = mkdtempSync(join(tmpdir(), "hist-mcp-"));
+    const f = join(dir, "history.jsonl");
+    writeFileSync(f, JSON.stringify({ display: "please refactor the widget", pastedContents: {}, timestamp: Date.now(), project: "/Users/x/proj", sessionId: "sess-abc" }) + "\n");
+    process.env.CLAUDE_HISTORY_FILE = f;
+    setCachedResult(makeResult());
+  });
+  afterEach(() => {
+    rmSync(dir, { recursive: true, force: true });
+    if (prev === undefined) delete process.env.CLAUDE_HISTORY_FILE; else process.env.CLAUDE_HISTORY_FILE = prev;
+  });
+
+  test("finds a prompt and shows its session", async () => {
+    const server = new MockServer();
+    registerTools(server as unknown as McpServer);
+    const text = await server.text("search_prompt_history", { query: "WIDGET", days: 0, limit: 20, regex: false });
+    expect(text).toContain("1 match");
+    expect(text).toContain("session sess-abc");
+    expect(text).toContain("refactor the widget");
+  });
+
+  test("no match and invalid regex", async () => {
+    const server = new MockServer();
+    registerTools(server as unknown as McpServer);
+    expect(await server.text("search_prompt_history", { query: "zzzz", days: 0, limit: 20, regex: false })).toContain("No matching");
+    expect(await server.text("search_prompt_history", { query: "(", days: 0, limit: 20, regex: true })).toContain("Invalid regex");
   });
 });

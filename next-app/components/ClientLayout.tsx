@@ -69,6 +69,15 @@ function EfficiencyIcon() {
   );
 }
 
+function HistoryIcon() {
+  return (
+    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+      <circle cx="11" cy="11" r="7" />
+      <line x1="21" y1="21" x2="16.5" y2="16.5" />
+    </svg>
+  );
+}
+
 function QualityIcon() {
   return (
     <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
@@ -137,6 +146,9 @@ export function ClientLayout({ children }: { children: React.ReactNode }) {
             </Link>
             <Link href="/efficiency" className="btn-theme" aria-label="Efficiency Insights" title="Efficiency Insights">
               <EfficiencyIcon />
+            </Link>
+            <Link href="/history" className="btn-theme" aria-label="Prompt History" title="Prompt History">
+              <HistoryIcon />
             </Link>
             <Link href="/plans" className="btn-theme" aria-label="Plans" title="Plans">
               <PlansIcon />

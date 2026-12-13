@@ -110,8 +110,8 @@ Show Claude Code's self-reported session cost next to our computed cost; flag dr
 | 2.2 | Skill & plugin ROI (was #7) | done | `attachment/invoked_skills`, `skill_listing` |
 | 2.3 | Real CLAUDE.md load tracking (was #8) | done | `attachment/nested_memory`, `instructions` |
 | 2.4 | Artifact tracking (was #10) | done | `frame-link`, `artifact-*` ledgers |
-| 2.5 | Prompt history search (was #11) | in progress | `~/.claude/history.jsonl` |
-| 2.6 | Background tasks & scheduling (was #9) — after 2.5 | todo | `attachment/task_status`, `system/scheduled_task_fire`, `session_cron_carry`, `~/.claude/jobs/*` |
+| 2.5 | Prompt history search (was #11) | done | `~/.claude/history.jsonl` |
+| 2.6 | Background tasks & scheduling (was #9) — after 2.5 | in progress | `attachment/task_status`, `system/scheduled_task_fire`, `session_cron_carry`, `~/.claude/jobs/*` |
 
 ---
 
@@ -170,3 +170,6 @@ chosen direction. Starts after Phase 3, or earlier if you want new pages built i
 
 ### Log — 2.4 Artifact tracking
 - 2026-12-13: Shipped. `SessionMeta.artifacts` from successful `mcp__claude-artifacts__*` results (slug/url/version from result JSON), `Artifact` opens, `frame-link` with `frameUrl`, titles from `artifact-comment-monitor`; schema 12. `artifact-autoreact-ledger` ignored (watched, not produced). `buildArtifactAnalytics`, MCP `get_artifact_analytics`, card on /efficiency + per-session table. Real data: 5 artifacts, 31 versions, 13 prompts ≈$19.6. Caveat: prompt cost includes read-only touches; Claude Docs tools not tracked.
+
+### Log — 2.5 Prompt history search
+- 2026-12-13: Shipped. `readPromptHistory` / `searchPrompts` over `~/.claude/history.jsonl` (979 lines: display, pastedContents, timestamp ms, project cwd, sessionId) — in-memory, no FTS needed. `/history` page, `/api/history`, MCP `search_prompt_history`. Every line has a sessionId (100% linked); prompt cost joins nearest timeline prompt event within 2 min — 58% coverage (typed time vs logged time drift). Could raise coverage by matching text instead of time.
