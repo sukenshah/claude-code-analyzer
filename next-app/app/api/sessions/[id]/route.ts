@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { reconcileSession } from "@claude-analyzer/analyzer";
 import { ensureLoaded } from "@/lib/server/cache";
 
 export async function GET(
@@ -12,7 +13,11 @@ export async function GET(
     if (!session) {
       return NextResponse.json({ error: "Session not found" }, { status: 404 });
     }
-    return NextResponse.json({ ...session, subagents: result.subagents.filter((s) => s.sessionId === id) });
+    return NextResponse.json({
+      ...session,
+      subagents: result.subagents.filter((s) => s.sessionId === id),
+      reconciliation: reconcileSession(session),
+    });
   } catch (e) {
     return NextResponse.json({ error: String(e) }, { status: 500 });
   }

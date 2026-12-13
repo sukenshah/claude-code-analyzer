@@ -150,8 +150,8 @@ chosen direction. Starts after Phase 3, or earlier if you want new pages built i
 | F.2 | Explain cache-write over-count vs reported (Opus/Sonnet +17–21%) | todo | 1.1 |
 | F.3 | Sanitise memory/MEMORY.md HTML (stored XSS via `marked` + `dangerouslySetInnerHTML`); same for info/plans pages | done | Phase 1 review — fixed: `next-app/lib/markdown.ts` renderMarkdown = marked + isomorphic-dompurify, server-side, used by memory route, info and plans pages |
 | F.4 | Latency shares: keep subagent time and overlapping/parallel tool time out of main-thread wall-time shares; skip sessions without turn_duration | done | Phase 1 review — fixed: latency split main/subagent, tool exec wall-clock union of overlapping intervals, shares only over sessions with turn_duration; schema 7. Real data: main shares thinking 2.6%, streaming 2.5%, tool exec 12.2% (was 59%); subagent tool time 65h wall shown separately |
-| F.5 | Reconciliation: per-segment coverage windows so crash gaps count as unreported tail, not drift (schema bump) | todo | Phase 1 review |
-| F.6 | Move session-page reconciliation math into the analyzer (`reconcileSession`) so all views agree | todo | Phase 1 review |
+| F.5 | Reconciliation: per-segment coverage windows so crash gaps count as unreported tail, not drift (schema bump) | done | Phase 1 review — fixed: `ReportedCost.windows` per segment [startTime, coveredThrough], turn reported if inside any window; schema 8. Real data unchanged (+8.71%): no turns in crash gaps. Remaining drift concentrated in 00ace3a8 segment A (+18.9%), Fable +59% there → see F.1 |
+| F.6 | Move session-page reconciliation math into the analyzer (`reconcileSession`) so all views agree | done | Phase 1 review — fixed: `reconcileSession` exported from analyzer, returned by session API, SessionPage renders it |
 
 ---
 

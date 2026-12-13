@@ -56,6 +56,8 @@ export interface ReportedCost {
   linesRemoved: number;
   segments: number;
   coveredThrough: string | null;
+  // Per process segment: turns inside some [start, coveredThrough] window are in the report.
+  windows?: Array<{ start: string | null; coveredThrough: string | null }>;
   byModel: Record<string, { costUsd: number; inputTokens: number; outputTokens: number; cacheReadTokens: number; cacheWriteTokens: number }>;
 }
 
@@ -102,9 +104,32 @@ export interface SubagentInfo {
   modelMismatch: boolean;
 }
 
+export interface ModelReconciliation {
+  model: string;
+  computedCost: number;
+  reportedCost: number;
+  delta: number;
+  deltaPct: number;
+}
+
+// Analyzer's reconcileSession(): computed cost of reported turns vs Claude Code's cost-state.
+export interface SessionReconciliation {
+  sessionId: string;
+  computedCost: number;
+  reportedCost: number;
+  delta: number;
+  deltaPct: number;
+  unreportedTailCost: number;
+  coveredThrough: string | null;
+  segments: number;
+  byModel: ModelReconciliation[];
+}
+
 export interface SessionDetail extends Omit<SessionSummary, "turnCount"> {
   turns: TurnRecord[];
   subagents?: SubagentInfo[];
+  // Null when the session has no cost-state records.
+  reconciliation?: SessionReconciliation | null;
 }
 
 export interface ClaudeMdFile {

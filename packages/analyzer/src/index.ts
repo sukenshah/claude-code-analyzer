@@ -8,11 +8,11 @@ import type { SubagentInfo } from "./subagents.js";
 import type { TurnRecord, SessionRecord, ProjectRecord, GlobalSummary, SessionMeta } from "./types.js";
 
 export type { TurnRecord, SessionRecord, ProjectRecord, GlobalSummary };
-export type { TokenUsage, CostBreakdown, DailyStats, ScanEntry, ClaudeMdFile, ClaudeMdSummary, SessionMeta, CompactEvent, ReportedCost, ReportedModelCost, ThinkingDropEvent, LatencyMeta, LatencyPart } from "./types.js";
+export type { TokenUsage, CostBreakdown, DailyStats, ScanEntry, ClaudeMdFile, ClaudeMdSummary, SessionMeta, CompactEvent, ReportedCost, ReportedModelCost, ReportedWindow, ThinkingDropEvent, LatencyMeta, LatencyPart } from "./types.js";
 export { calculateCost, sumUsage, sumCost, formatCost, estimateCacheMissCost, getModelPricing, isKnownModel, simulateCost } from "./cost.js";
 export type { ModelPricing, CacheSplit } from "./cost.js";
 export { buildEfficiencyInsights } from "./analytics.js";
-export { buildCostReconciliation, addReportedCost } from "./reconcile.js";
+export { buildCostReconciliation, reconcileSession, isTurnReported, addReportedCost } from "./reconcile.js";
 export { buildSubagentInfos, buildSubagentAnalytics, readSubagentMeta, isModelMismatch } from "./subagents.js";
 export type { SubagentInfo, SubagentMetaFile, SubagentAnalytics } from "./subagents.js";
 export { readProjectMemory, parseFrontmatter } from "./memory.js";

@@ -1,4 +1,4 @@
-import type { ReportedCost, SessionRecord } from "./types.js";
+import type { ReportedCost, SessionRecord, TurnRecord } from "./types.js";
 
 export interface ModelReconciliation {
   model: string;
@@ -18,9 +18,13 @@ export interface SessionReconciliation {
   reportedCost: number;
   delta: number;
   deltaPct: number;
-  // Cost of turns logged after the last cost-state record (not yet reported).
+  // Cost of turns outside every reported segment window: after a process's last
+  // cost-state flush (still running, or crashed before flushing) — excluded from the comparison.
   unreportedTailCost: number;
   coveredThrough: string | null;
+  // Process segments (cost-state startTime values) summed into reportedCost.
+  segments: number;
+  byModel: ModelReconciliation[];
 }
 
 export interface CostReconciliation {
@@ -69,6 +73,7 @@ export function addReportedCost(a: ReportedCost | null, b: ReportedCost | null):
     linesRemoved: a.linesRemoved + b.linesRemoved,
     segments: a.segments + b.segments,
     coveredThrough: maxTs(a.coveredThrough, b.coveredThrough),
+    windows: [...(a.windows ?? []), ...(b.windows ?? [])],
     byModel,
   };
 }
@@ -76,6 +81,54 @@ export function addReportedCost(a: ReportedCost | null, b: ReportedCost | null):
 /** Percent by which computed differs from reported (negative = we under-count). */
 function pct(computed: number, reported: number): number {
   return reported > 0 ? ((computed - reported) / reported) * 100 : 0;
+}
+
+/**
+ * Whether a turn falls inside the report: within some segment's [start, coveredThrough].
+ * Pre-v8 data without windows falls back to the session-wide coveredThrough.
+ */
+export function isTurnReported(ts: string, rc: ReportedCost): boolean {
+  const windows = rc.windows ?? [];
+  if (windows.length === 0) return !rc.coveredThrough || ts <= rc.coveredThrough;
+  return windows.some((w) => (!w.start || ts >= w.start) && (!w.coveredThrough || ts <= w.coveredThrough));
+}
+
+function modelRows(computed: Map<string, number>, reported: Map<string, number>): ModelReconciliation[] {
+  const models = new Set([...computed.keys(), ...reported.keys()]);
+  return [...models]
+    .map((model) => {
+      const c = computed.get(model) ?? 0;
+      const r = reported.get(model) ?? 0;
+      return { model, computedCost: c, reportedCost: r, delta: c - r, deltaPct: pct(c, r) };
+    })
+    .sort((a, b) => b.reportedCost - a.reportedCost);
+}
+
+/** Reconcile one session's computed cost with Claude Code's report; null when it has no cost-state. */
+export function reconcileSession(s: SessionRecord): SessionReconciliation | null {
+  const rc = s.meta.reportedCost;
+  if (!rc) return null;
+  // Compare only turns the report covers; the rest were never flushed by their process.
+  const covered: TurnRecord[] = s.turns.filter((t) => isTurnReported(t.timestamp, rc));
+  const computed = covered.reduce((a, t) => a + t.cost.totalCost, 0);
+  const cByModel = new Map<string, number>();
+  for (const t of covered) cByModel.set(t.model, (cByModel.get(t.model) ?? 0) + t.cost.totalCost);
+  const rByModel = new Map(Object.entries(rc.byModel).map(([m, u]) => [m, u.costUsd] as const));
+  return {
+    sessionId: s.sessionId,
+    projectKey: s.projectKey,
+    projectName: s.projectName,
+    title: s.meta.aiTitle,
+    lastTimestamp: s.lastTimestamp,
+    computedCost: computed,
+    reportedCost: rc.costUsd,
+    delta: computed - rc.costUsd,
+    deltaPct: pct(computed, rc.costUsd),
+    unreportedTailCost: s.totalCost - computed,
+    coveredThrough: rc.coveredThrough,
+    segments: rc.segments,
+    byModel: modelRows(cByModel, rByModel),
+  };
 }
 
 /**
@@ -88,47 +141,22 @@ export function buildCostReconciliation(
 ): CostReconciliation {
   const driftThresholdPct = opts.driftThresholdPct ?? 5;
   const rows: SessionReconciliation[] = [];
-  const models = new Map<string, { computed: number; reported: number }>();
+  const computedByModel = new Map<string, number>();
+  const reportedByModel = new Map<string, number>();
   let without = 0;
 
   for (const s of sessions) {
-    const rc = s.meta.reportedCost;
-    if (!rc) { without++; continue; }
-    // Compare only turns the report covers; later turns belong to a not-yet-flushed process.
-    const covered = rc.coveredThrough
-      ? s.turns.filter((t) => t.timestamp <= rc.coveredThrough!)
-      : s.turns;
-    const computed = covered.reduce((a, t) => a + t.cost.totalCost, 0);
-    rows.push({
-      sessionId: s.sessionId,
-      projectKey: s.projectKey,
-      projectName: s.projectName,
-      title: s.meta.aiTitle,
-      lastTimestamp: s.lastTimestamp,
-      computedCost: computed,
-      reportedCost: rc.costUsd,
-      delta: computed - rc.costUsd,
-      deltaPct: pct(computed, rc.costUsd),
-      unreportedTailCost: s.totalCost - computed,
-      coveredThrough: rc.coveredThrough,
-    });
-    for (const t of covered) {
-      const m = models.get(t.model) ?? { computed: 0, reported: 0 };
-      m.computed += t.cost.totalCost;
-      models.set(t.model, m);
-    }
-    for (const [model, u] of Object.entries(rc.byModel)) {
-      const m = models.get(model) ?? { computed: 0, reported: 0 };
-      m.reported += u.costUsd;
-      models.set(model, m);
+    const row = reconcileSession(s);
+    if (!row) { without++; continue; }
+    rows.push(row);
+    for (const m of row.byModel) {
+      computedByModel.set(m.model, (computedByModel.get(m.model) ?? 0) + m.computedCost);
+      reportedByModel.set(m.model, (reportedByModel.get(m.model) ?? 0) + m.reportedCost);
     }
   }
 
   const computedCost = rows.reduce((a, r) => a + r.computedCost, 0);
   const reportedCost = rows.reduce((a, r) => a + r.reportedCost, 0);
-  const byModel = [...models.entries()]
-    .map(([model, m]) => ({ model, computedCost: m.computed, reportedCost: m.reported, delta: m.computed - m.reported, deltaPct: pct(m.computed, m.reported) }))
-    .sort((a, b) => b.reportedCost - a.reportedCost);
   rows.sort((a, b) => Math.abs(b.delta) - Math.abs(a.delta));
 
   return {
@@ -140,7 +168,7 @@ export function buildCostReconciliation(
     deltaPct: pct(computedCost, reportedCost),
     unreportedTailCost: rows.reduce((a, r) => a + r.unreportedTailCost, 0),
     driftThresholdPct,
-    byModel,
+    byModel: modelRows(computedByModel, reportedByModel),
     sessions: rows,
     driftingSessions: rows.filter((r) => Math.abs(r.deltaPct) > driftThresholdPct),
   };

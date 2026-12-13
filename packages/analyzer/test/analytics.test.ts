@@ -284,7 +284,7 @@ describe("buildEfficiencyInsights latency", () => {
   test("main-thread shares use wall-clock tool exec; per-tool table sums main + subagents", () => {
     const s1 = session([turn({ sessionId: "s1" })], meta({
       turnDurationsMs: [60_000, 40_000],
-      reportedCost: { costUsd: 1, apiDurationMs: 70_000, toolDurationMs: 20_000, wallDurationMs: 100_000, linesAdded: 0, linesRemoved: 0, segments: 1, coveredThrough: null, byModel: {} },
+      reportedCost: { costUsd: 1, apiDurationMs: 70_000, toolDurationMs: 20_000, wallDurationMs: 100_000, linesAdded: 0, linesRemoved: 0, segments: 1, coveredThrough: null, windows: [], byModel: {} },
       latency: lat(
         { thinkingMs: 20_000, toolInputStreamMs: 10_000, toolExecMs: 30_000, toolExecWallMs: 18_000, toolExecCount: 3, toolExecIgnored: 1,
           toolExecByTool: { Bash: { count: 2, totalMs: 25_000, maxMs: 20_000 }, Read: { count: 1, totalMs: 5000, maxMs: 5000 } } },

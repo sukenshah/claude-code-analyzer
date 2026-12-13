@@ -16,7 +16,8 @@ const DB_PATH = join(DB_DIR, "cache.db");
 // v4: reportedCost (cost-state) in session meta.
 // v3: promptId/origin/toolUseCount/effort turn fields, queue/permission/bash meta.
 // v2: message.id dedup, new pricing table, new turn/meta fields.
-const SCHEMA_VERSION = 7;
+// v8: reportedCost.windows (per-segment coverage, so a crashed process's tail is not drift).
+const SCHEMA_VERSION = 8;
 
 let db: Database.Database | null = null;
 
@@ -251,7 +252,7 @@ export function loadCachedMeta(filePath: string): SessionMeta {
     parsed.toolCalls = parsed.toolCalls ?? {};
     parsed.toolErrors = parsed.toolErrors ?? {};
     parsed.permissionDenials = parsed.permissionDenials ?? {};
-    parsed.reportedCost = parsed.reportedCost ?? null;
+    parsed.reportedCost = parsed.reportedCost ? { ...parsed.reportedCost, windows: parsed.reportedCost.windows ?? [] } : null;
     parsed.thinkingDrops = parsed.thinkingDrops ?? [];
     // Pre-v7 meta had a flat latency object; drop it rather than misattribute it.
     parsed.latency = parsed.latency?.main && parsed.latency?.subagent ? parsed.latency : emptyLatency();

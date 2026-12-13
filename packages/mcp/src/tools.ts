@@ -1175,7 +1175,7 @@ export function registerTools(server: McpServer): void {
         `Computed cost:      ${formatCost(rec.computedCost)}`,
         `Reported cost:      ${formatCost(rec.reportedCost)}`,
         `Drift:              ${formatCost(rec.delta)} (${sp(rec.deltaPct)})  — positive = analyzer over-counts`,
-        `Unreported tail:    ${formatCost(rec.unreportedTailCost)}  (turns after the last cost-state flush; excluded)`,
+        `Unreported tail:    ${formatCost(rec.unreportedTailCost)}  (turns after each process's last cost-state flush, incl. crashed processes; excluded)`,
         ``,
         `By model:`,
         ...modelRows,

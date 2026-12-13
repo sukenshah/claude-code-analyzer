@@ -115,7 +115,18 @@ export interface ReportedCost {
   // Latest record timestamp logged before the final cost-state record. Turns
   // after it (a still-running process) are not yet in the report. Null if unknown.
   coveredThrough: string | null;
+  // One window per process segment: turns inside some window are in the report; turns
+  // outside every window (e.g. after a crashed process's last flush) are the unreported tail.
+  windows: ReportedWindow[];
   byModel: Record<string, ReportedModelCost>;
+}
+
+// Time span one process segment's final cost-state record covers.
+export interface ReportedWindow {
+  // Process start (cost-state `startTime`) as ISO; null if absent (covers from the beginning).
+  start: string | null;
+  // Latest record timestamp seen before that segment's last cost-state flush.
+  coveredThrough: string | null;
 }
 
 export interface SessionMeta {

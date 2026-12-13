@@ -1,5 +1,5 @@
 import { test, describe, expect } from "vitest";
-import { buildCostReconciliation, addReportedCost } from "../src/reconcile.js";
+import { buildCostReconciliation, reconcileSession, addReportedCost } from "../src/reconcile.js";
 import { emptyMeta } from "../src/parser.js";
 import type { TurnRecord, SessionRecord, ReportedCost } from "../src/types.js";
 
@@ -18,7 +18,7 @@ function turn(model: string, totalCost: number, timestamp = "2026-01-01T00:00:00
 function reported(byModel: Record<string, number>): ReportedCost {
   const costUsd = Object.values(byModel).reduce((a, b) => a + b, 0);
   return {
-    costUsd, apiDurationMs: 0, toolDurationMs: 0, wallDurationMs: 0, linesAdded: 0, linesRemoved: 0, segments: 1, coveredThrough: null,
+    costUsd, apiDurationMs: 0, toolDurationMs: 0, wallDurationMs: 0, linesAdded: 0, linesRemoved: 0, segments: 1, coveredThrough: null, windows: [],
     byModel: Object.fromEntries(Object.entries(byModel).map(([m, c]) => [m, { costUsd: c, inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0 }])),
   };
 }
@@ -61,6 +61,34 @@ describe("buildCostReconciliation", () => {
     expect(r.sessions[0]!.coveredThrough).toBe("2026-01-02T00:00:00.000Z");
   });
 
+  test("crash gap: a crashed segment's unflushed turns are tail, not drift", () => {
+    // Segment A (started day 1) flushed at 01:00, then logged a turn and crashed; B resumed on day 2.
+    const rc: ReportedCost = {
+      ...reported({ opus: 3 }), segments: 2, coveredThrough: "2026-01-02T01:00:00.000Z",
+      windows: [
+        { start: "2026-01-01T00:00:00.000Z", coveredThrough: "2026-01-01T01:00:00.000Z" },
+        { start: "2026-01-02T00:00:00.000Z", coveredThrough: "2026-01-02T01:00:00.000Z" },
+      ],
+    };
+    const s = session("a", [
+      turn("opus", 1, "2026-01-01T00:30:00.000Z"),
+      turn("opus", 5, "2026-01-01T02:00:00.000Z"), // A's unflushed tail
+      turn("opus", 2, "2026-01-02T00:30:00.000Z"),
+      turn("opus", 7, "2026-01-02T03:00:00.000Z"), // B still running
+    ], rc);
+    const row = reconcileSession(s)!;
+    expect(row.computedCost).toBeCloseTo(3);
+    expect(row.deltaPct).toBeCloseTo(0);
+    expect(row.unreportedTailCost).toBeCloseTo(12);
+    expect(row.segments).toBe(2);
+    expect(row.byModel).toEqual([{ model: "opus", computedCost: 3, reportedCost: 3, delta: 0, deltaPct: 0 }]);
+    expect(buildCostReconciliation([s]).driftingSessions).toEqual([]);
+  });
+
+  test("reconcileSession: null without a report", () => {
+    expect(reconcileSession(session("x", [turn("opus", 1)], null))).toBeNull();
+  });
+
   test("empty input", () => {
     const r = buildCostReconciliation([]);
     expect(r.sessionsCompared).toBe(0);
@@ -77,5 +105,7 @@ describe("addReportedCost", () => {
     expect(s.costUsd).toBe(4);
     expect(s.segments).toBe(2);
     expect(s.byModel.opus!.costUsd).toBe(3);
+    const w = { start: "2026-01-01T00:00:00.000Z", coveredThrough: "2026-01-01T01:00:00.000Z" };
+    expect(addReportedCost({ ...a, windows: [w] }, { ...a, windows: [w] })!.windows).toHaveLength(2);
   });
 });

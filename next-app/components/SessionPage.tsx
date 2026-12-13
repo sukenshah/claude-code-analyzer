@@ -123,14 +123,8 @@ export function SessionPage() {
     cacheReadCost: session.turns.reduce((s, t) => s + t.cost.cacheReadCost, 0),
   };
 
-  // Claude Code's own cost report covers turns up to its last flush; compare like with like.
-  const reported = session.meta.reportedCost ?? null;
-  const coveredThrough = reported?.coveredThrough ?? null;
-  const coveredCost = session.turns
-    .filter((t) => !coveredThrough || t.timestamp <= coveredThrough)
-    .reduce((s, t) => s + t.cost.totalCost, 0);
-  const reportedDeltaPct = reported && reported.costUsd > 0 ? ((coveredCost - reported.costUsd) / reported.costUsd) * 100 : 0;
-  const reportedTail = session.totalCost - coveredCost;
+  // Claude Code's own cost report, reconciled server-side against the turns it covers.
+  const rec = session.reconciliation ?? null;
 
   return (
     <div className="page">
@@ -171,13 +165,13 @@ export function SessionPage() {
           <div className="stat-label">Total Cost</div>
           <div className="stat-value">{fmtCost(session.totalCost)}</div>
         </div>
-        {reported && (
-          <div className="stat-card" title="Claude Code's own cost for this session, compared with turns logged up to its last report">
+        {rec && (
+          <div className="stat-card" title="Claude Code's own cost for this session, compared with the turns each process reported before its last flush">
             <div className="stat-label">Claude Code reported</div>
-            <div className="stat-value">{fmtCost(reported.costUsd)}</div>
+            <div className="stat-value">{fmtCost(rec.reportedCost)}</div>
             <div className="stat-sub">
-              {reportedDeltaPct >= 0 ? "+" : ""}{reportedDeltaPct.toFixed(1)}% drift
-              {reportedTail > 0.005 ? ` · ${fmtCost(reportedTail)} not yet reported` : ""}
+              {rec.deltaPct >= 0 ? "+" : ""}{rec.deltaPct.toFixed(1)}% drift
+              {rec.unreportedTailCost > 0.005 ? ` · ${fmtCost(rec.unreportedTailCost)} not reported` : ""}
             </div>
           </div>
         )}

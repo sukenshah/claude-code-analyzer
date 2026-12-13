@@ -151,8 +151,15 @@ function toReportedCost(r: RawLine): ReportedCost {
     linesRemoved: num(r.totalLinesRemoved),
     segments: 1,
     coveredThrough: null,
+    windows: [],
     byModel,
   };
+}
+
+/** cost-state `startTime` (epoch ms of process start) as ISO, comparable with record timestamps. */
+function startTimeIso(v: unknown): string | null {
+  const ms = typeof v === "number" ? v : typeof v === "string" ? Date.parse(v) : NaN;
+  return Number.isFinite(ms) ? new Date(ms).toISOString() : null;
 }
 
 const HOOK_ATTACHMENT_TYPES = new Set(["hook_success", "hook_non_blocking_error", "async_hook_response"]);
@@ -241,6 +248,7 @@ export async function parseFile(entry: ScanEntry): Promise<{ turns: TurnRecord[]
     if (parsed.type === "cost-state") {
       const rc = toReportedCost(parsed);
       rc.coveredThrough = lastSeenTimestamp;
+      rc.windows = [{ start: startTimeIso(parsed.startTime), coveredThrough: lastSeenTimestamp }];
       costBySegment.set(String(parsed.startTime ?? "unknown"), rc);
       continue;
     }

@@ -3,6 +3,7 @@ import { mkdtempSync, writeFileSync, rmSync } from "fs";
 import { tmpdir } from "os";
 import { join } from "path";
 import { parseFile } from "../src/parser.js";
+import { isTurnReported } from "../src/reconcile.js";
 import type { ScanEntry } from "../src/types.js";
 
 let dir: string;
@@ -209,7 +210,31 @@ describe("parseFile new meta", () => {
     expect(r.linesAdded).toBe(19);
     expect(r.linesRemoved).toBe(2);
     expect(r.coveredThrough).toBe("2025-02-01T00:00:00.000Z");
+    expect(r.windows).toEqual([
+      { start: "1970-01-01T00:00:00.100Z", coveredThrough: "2025-01-01T00:00:01.000Z" },
+      { start: "1970-01-01T00:00:00.200Z", coveredThrough: "2025-02-01T00:00:00.000Z" },
+    ]);
     expect(r.byModel["claude-opus-5-5"]).toEqual({ costUsd: 19, inputTokens: 2, outputTokens: 4, cacheReadTokens: 6, cacheWriteTokens: 8 });
+  });
+
+  test("cost-state crash gap: turns after a crashed segment's last flush stay unreported", async () => {
+    const cs = (startTime: string, cost: number) => ({
+      type: "cost-state", sessionId: "sess", startTime: Date.parse(startTime), totalCostUSD: cost,
+      modelUsage: { "claude-sonnet-5-5": { costUSD: cost } },
+    });
+    const at = (uuid: string, timestamp: string) => ({ ...asst(uuid, "m-" + uuid, [{ type: "text", text: "x" }]), timestamp });
+    const { turns, meta } = await parse([
+      at("a1", "2025-01-01T01:00:00.000Z"),
+      cs("2025-01-01T00:00:00.000Z", 1),
+      at("a2", "2025-01-01T02:00:00.000Z"), // process A crashed before flushing this turn
+      at("b1", "2025-01-02T01:00:00.000Z"),
+      cs("2025-01-02T00:00:00.000Z", 2),
+    ]);
+    const r = meta.reportedCost!;
+    expect(r.segments).toBe(2);
+    expect(r.coveredThrough).toBe("2025-01-02T01:00:00.000Z");
+    const reported = Object.fromEntries(turns.map((t) => [t.uuid, isTurnReported(t.timestamp, r)]));
+    expect(reported).toEqual({ a1: true, a2: false, b1: true });
   });
 
   test("cost-state absent: reportedCost is null", async () => {

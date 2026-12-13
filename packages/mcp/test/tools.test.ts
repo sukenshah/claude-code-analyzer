@@ -606,7 +606,7 @@ describe("labels and session detail meta", () => {
 describe("get_cost_reconciliation", () => {
   const reported = (costUsd: number) => ({
     costUsd, apiDurationMs: 0, toolDurationMs: 0, wallDurationMs: 0, linesAdded: 0, linesRemoved: 0,
-    segments: 2, coveredThrough: null,
+    segments: 2, coveredThrough: null, windows: [],
     byModel: { "claude-sonnet-4-6": { costUsd, inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0 } },
   });
 
