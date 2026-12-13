@@ -8,7 +8,7 @@ import type { SubagentInfo } from "./subagents.js";
 import type { TurnRecord, SessionRecord, ProjectRecord, GlobalSummary, SessionMeta } from "./types.js";
 
 export type { TurnRecord, SessionRecord, ProjectRecord, GlobalSummary };
-export type { TokenUsage, CostBreakdown, DailyStats, ScanEntry, ClaudeMdFile, ClaudeMdSummary, SessionMeta, CompactEvent, ReportedCost, ReportedModelCost, ReportedWindow, ThinkingDropEvent, LatencyMeta, LatencyPart, TimelineEvent, TimelineEventKind, SkillMeta, SkillInvocation, SkillListingMeta, SkillInvocationSource } from "./types.js";
+export type { TokenUsage, CostBreakdown, DailyStats, ScanEntry, ClaudeMdFile, ClaudeMdSummary, SessionMeta, CompactEvent, ReportedCost, ReportedModelCost, ReportedWindow, ThinkingDropEvent, LatencyMeta, LatencyPart, TimelineEvent, TimelineEventKind, SkillMeta, SkillInvocation, SkillListingMeta, SkillInvocationSource, InstructionLoad, InstructionKind, InstructionScope, InstructionTrigger } from "./types.js";
 export { calculateCost, sumUsage, sumCost, formatCost, estimateCacheMissCost, getModelPricing, isKnownModel, simulateCost } from "./cost.js";
 export type { ModelPricing, CacheSplit } from "./cost.js";
 export { buildEfficiencyInsights } from "./analytics.js";
@@ -18,6 +18,8 @@ export type { SubagentInfo, SubagentMetaFile, SubagentAnalytics } from "./subage
 export { buildSkillAnalytics } from "./skills.js";
 export type { SkillAnalytics, SkillRow, SkillPluginRow, SkillListingOverhead, UnusedSkillRow } from "./skills.js";
 export { skillPlugin } from "./parser.js";
+export { buildInstructionLoadAnalytics } from "./instruction-loads.js";
+export type { InstructionLoadAnalytics, InstructionFileRow, ProjectInstructionLoads } from "./instruction-loads.js";
 export { readProjectMemory, parseFrontmatter } from "./memory.js";
 export type { ProjectMemoryReport, MemoryEntry, MemoryIndex, MemoryIndexEntry } from "./memory.js";
 export type { CostReconciliation, ModelReconciliation, SessionReconciliation } from "./reconcile.js";

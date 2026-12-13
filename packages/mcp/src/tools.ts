@@ -3,7 +3,7 @@ import { join } from "path";
 import { homedir } from "os";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
-import { analyze, formatCost, simulateCost, isKnownModel, getActiveSessions, buildEfficiencyInsights, buildCostReconciliation, buildSubagentAnalytics, buildSkillAnalytics, readProjectMemory, resolveClaudeProjectsDir, getProjectName } from "@claude-analyzer/analyzer";
+import { analyze, formatCost, simulateCost, isKnownModel, getActiveSessions, buildEfficiencyInsights, buildCostReconciliation, buildSubagentAnalytics, buildSkillAnalytics, buildInstructionLoadAnalytics, readProjectMemory, resolveClaudeProjectsDir, getProjectName } from "@claude-analyzer/analyzer";
 import type { AnalysisResult } from "@claude-analyzer/analyzer";
 
 let cachedResult: AnalysisResult | null = null;
@@ -841,6 +841,27 @@ export function registerTools(server: McpServer): void {
       projRows.sort((a, b) => b.hits - a.hits || b.claudeMdTokens - a.claudeMdTokens);
       topSessions.sort((a, b) => b.hits - a.hits || b.cost - a.cost);
       const scope = input.project ? `project: ${input.project}` : "all projects";
+      const il = buildInstructionLoadAnalytics([...result.projects.values()].filter((p) => !projQ || p.projectName.toLowerCase().includes(projQ)));
+      const fmtCounts = (r: Record<string, number>) => Object.entries(r).sort((a, b) => b[1] - a[1]).map(([k, v]) => `${k} ${v}`).join(", ") || "none";
+      const instrLines: string[] = [
+        `── Actual instruction loads (from logs; disk estimate is the fallback) ──`,
+        `  Sessions with logged loads: ${il.totals.sessionsWithLoads} of ${il.totals.totalSessions}`,
+        `  By kind:    ${fmtCounts(il.totals.byKind)}`,
+        `  By scope:   ${fmtCounts(il.totals.byScope)}`,
+        `  By trigger: ${fmtCounts(il.totals.byTrigger)}`,
+      ];
+      for (const p of il.projects.slice(0, 12)) {
+        if (!p.hasLogs) {
+          instrLines.push(`  ${p.projectName.padEnd(28)} no logged loads; disk estimate ${fmtTokens(p.estimatedTokens)} tok`);
+          continue;
+        }
+        const d = p.deltaTokens ?? 0;
+        instrLines.push(
+          `  ${p.projectName.padEnd(28)} actual ${fmtTokens(p.avgSessionTokens)} tok/session (CLAUDE.md ${fmtTokens(p.avgSessionClaudeMdTokens)}) vs disk estimate ${fmtTokens(p.estimatedTokens)}  Δ ${d >= 0 ? "+" : "-"}${fmtTokens(Math.abs(d))}${p.deltaPct !== null ? ` (${p.deltaPct >= 0 ? "+" : ""}${p.deltaPct.toFixed(0)}%)` : ""}`);
+        for (const f of p.files.slice(0, 5)) {
+          instrLines.push(`      ${f.basename} (${f.relDir}) ${f.scope}  ${f.sessions}/${p.totalSessions} sessions  avg ${fmtTokens(f.avgTokens)} tok  nested loads ${f.nestedLoads}`);
+        }
+      }
       const text = [
         `Context-Limit Stats (${scope})`,
         ``,
@@ -855,6 +876,8 @@ export function registerTools(server: McpServer): void {
         `── Top Sessions by Limit Hits ────────────────────────`,
         ...(topSessions.length === 0 ? ["  (none)"] : topSessions.slice(0, 20).map((s) =>
           `  ${String(s.hits).padStart(3)} hits  ${s.compactions} compactions  ${formatCost(s.cost).padStart(8)}  ${s.name} — ${s.title}`)),
+        ``,
+        ...instrLines,
       ].join("\n");
 
       return { content: [{ type: "text", text }] };

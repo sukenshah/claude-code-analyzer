@@ -1,9 +1,9 @@
 import { sumUsage, sumCost } from "./cost.js";
 import { getProjectName, getProjectPath } from "./scanner.js";
 import { scanClaudeMd } from "./claude-md.js";
-import { emptyMeta, emptyLatency, emptyLatencyPart, emptySkills } from "./parser.js";
+import { emptyMeta, emptyLatency, emptyLatencyPart, emptySkills, MAX_INSTRUCTION_LOADS } from "./parser.js";
 import { addReportedCost } from "./reconcile.js";
-import type { LatencyMeta, LatencyPart, TurnRecord, SessionRecord, ProjectRecord, GlobalSummary, DailyStats, SessionMeta, SkillMeta } from "./types.js";
+import type { LatencyMeta, LatencyPart, TurnRecord, SessionRecord, ProjectRecord, GlobalSummary, DailyStats, SessionMeta, SkillMeta, InstructionLoad } from "./types.js";
 
 function mergeLatencyPart(a: LatencyPart = emptyLatencyPart(), b: LatencyPart = emptyLatencyPart()): LatencyPart {
   const byTool: LatencyPart["toolExecByTool"] = {};
@@ -51,6 +51,18 @@ function mergeSkills(a?: SkillMeta, b?: SkillMeta): SkillMeta {
   };
 }
 
+function mergeInstructionLoads(a: InstructionLoad[] = [], b: InstructionLoad[] = []): InstructionLoad[] {
+  const out: InstructionLoad[] = [];
+  for (const l of [...a, ...b].sort((x, y) => x.ts.localeCompare(y.ts))) {
+    const hit = out.find((o) => o.path === l.path && o.trigger === l.trigger && o.isSubagent === l.isSubagent);
+    if (hit) {
+      hit.count += l.count;
+      if (l.chars > hit.chars) { hit.chars = l.chars; hit.tokens = l.tokens; }
+    } else if (out.length < MAX_INSTRUCTION_LOADS) out.push({ ...l });
+  }
+  return out;
+}
+
 export function mergeMeta(a: SessionMeta, b: SessionMeta): SessionMeta {
   return {
     aiTitle: a.aiTitle ?? b.aiTitle,
@@ -81,6 +93,7 @@ export function mergeMeta(a: SessionMeta, b: SessionMeta): SessionMeta {
     latency: mergeLatency(a.latency, b.latency),
     timeline: [...(a.timeline ?? []), ...(b.timeline ?? [])].sort((x, y) => x.ts.localeCompare(y.ts)),
     skills: mergeSkills(a.skills, b.skills),
+    instructionLoads: mergeInstructionLoads(a.instructionLoads, b.instructionLoads),
     thinkingDrops: [...(a.thinkingDrops ?? []), ...(b.thinkingDrops ?? [])].sort((x, y) => x.timestamp.localeCompare(y.timestamp)),
   };
 }

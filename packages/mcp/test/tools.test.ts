@@ -806,3 +806,30 @@ describe("get_skill_analytics", () => {
     expect(await server.text("get_skill_analytics", { days: 0, project: "zzz-none" })).toContain("No sessions");
   });
 });
+
+describe("get_context_limit_stats instruction loads", () => {
+  test("shows actual loads vs disk estimate, and fallback without logs", async () => {
+    const instructionLoads = [
+      { ts: "2024-06-15T10:00:00.000Z", path: "/proj/CLAUDE.md", kind: "CLAUDE.md" as const, scope: "project" as const, chars: 3500, tokens: 1000, trigger: "initial" as const, isSubagent: false, count: 1 },
+      { ts: "2024-06-15T10:05:00.000Z", path: "/proj/sub/CLAUDE.md", kind: "CLAUDE.md" as const, scope: "nested" as const, chars: 700, tokens: 200, trigger: "nested" as const, isSubagent: false, count: 1 },
+    ];
+    const session = makeSession({ turns: [makeTurn()], meta: { ...EMPTY_META, instructionLoads } });
+    const project = makeProject({ sessions: [session] });
+    setCachedResult(makeResult({ projects: new Map([[project.projectKey, project]]), sessions: new Map([[session.sessionId, session]]) }));
+    const server = new MockServer();
+    registerTools(server as unknown as McpServer);
+    const text = await server.text("get_context_limit_stats", {});
+    expect(text).toContain("Actual instruction loads");
+    expect(text).toContain("By trigger: initial 1, nested 1");
+    expect(text).toMatch(/actual 1\.2K tok\/session/);
+    expect(text).toMatch(/CLAUDE\.md \(.*\) nested\s+1\/1 sessions/);
+  });
+
+  test("no logged loads falls back to disk estimate", async () => {
+    setCachedResult(makeResult());
+    const server = new MockServer();
+    registerTools(server as unknown as McpServer);
+    const text = await server.text("get_context_limit_stats", {});
+    expect(text).toContain("no logged loads; disk estimate");
+  });
+});

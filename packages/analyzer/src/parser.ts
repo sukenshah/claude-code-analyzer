@@ -2,7 +2,8 @@ import { createReadStream } from "fs";
 import { createInterface } from "readline";
 import { calculateCost, estimateCacheMissCost } from "./cost.js";
 import { addReportedCost } from "./reconcile.js";
-import type { TurnRecord, ScanEntry, SessionMeta, LatencyMeta, LatencyPart, CompactEvent, ReportedCost, TimelineEvent, SkillInvocation, SkillMeta } from "./types.js";
+import { CHARS_PER_TOKEN } from "./claude-md.js";
+import type { TurnRecord, ScanEntry, SessionMeta, LatencyMeta, LatencyPart, CompactEvent, ReportedCost, TimelineEvent, SkillInvocation, SkillMeta, InstructionLoad } from "./types.js";
 
 interface RawUsage {
   input_tokens?: number;
@@ -20,6 +21,7 @@ interface RawDiagnostics {
 
 interface RawLine {
   type?: string;
+  cwd?: string;
   subtype?: string;
   uuid?: string;
   parentUuid?: string;
@@ -64,7 +66,10 @@ interface RawLine {
     names?: string[];
     skillCount?: number;
     isInitial?: boolean;
-    content?: string;
+    content?: string | { content?: string; path?: string; type?: string };
+    path?: string;
+    reason?: string;
+    files?: Array<{ path?: string; type?: string; content?: string }>;
   };
   requestId?: string;
   thinkingDurationMs?: number;
@@ -124,6 +129,48 @@ function clip(t: string, max: number): string {
 // Tool-result gaps beyond this are session breaks / resumed sessions, not execution time.
 export const MAX_TOOL_EXEC_MS = 30 * 60 * 1000;
 
+
+export const MAX_INSTRUCTION_LOADS = 200;
+
+/** Classify an instruction file by its path (basename / rules directory). */
+export function instructionKind(path: string): InstructionLoad["kind"] {
+  const base = path.split(/[\\/]/).pop() ?? "";
+  if (base === "CLAUDE.md") return "CLAUDE.md";
+  if (base === "CLAUDE.local.md") return "CLAUDE.local.md";
+  if (base === "MEMORY.md" || /[\\/]memory[\\/]/.test(path)) return "memory";
+  if (/[\\/]rules[\\/]/.test(path)) return "rules";
+  return "other";
+}
+
+function instructionScope(type: string | undefined, path: string, cwd: string | undefined, nested: boolean): InstructionLoad["scope"] {
+  if (nested) return "nested";
+  switch (type) {
+    case "AutoMem": case "TeamMem": return "memory";
+    case "User": return "user";
+    case "Local": return "local";
+    case "Managed": return "managed";
+    case "Project": {
+      if (!cwd) return "project";
+      const dir = path.replace(/[\\/][^\\/]*$/, "");
+      return dir === cwd || dir.startsWith(cwd + "/") || dir.startsWith(cwd + "\\") ? "project" : "ancestor";
+    }
+    default: return "other";
+  }
+}
+
+/** Add a load, deduping on (path, trigger, thread): repeats bump `count` and keep the largest size. */
+export function addInstructionLoad(list: InstructionLoad[], load: Omit<InstructionLoad, "tokens" | "count">): void {
+  const hit = list.find((l) => l.path === load.path && l.trigger === load.trigger && l.isSubagent === load.isSubagent);
+  const tokens = Math.round(load.chars / CHARS_PER_TOKEN);
+  if (hit) {
+    hit.count++;
+    if (load.chars > hit.chars) { hit.chars = load.chars; hit.tokens = tokens; }
+    return;
+  }
+  if (list.length >= MAX_INSTRUCTION_LOADS) return;
+  list.push({ ...load, tokens, count: 1 });
+}
+
 export function emptyMeta(): SessionMeta {
   return {
     aiTitle: null, entrypoint: null, gitBranch: null, permissionMode: null, version: null,
@@ -136,6 +183,7 @@ export function emptyMeta(): SessionMeta {
     latency: emptyLatency(),
     timeline: [],
     skills: emptySkills(),
+    instructionLoads: [],
   };
 }
 
@@ -219,6 +267,7 @@ export async function parseFile(entry: ScanEntry): Promise<{ turns: TurnRecord[]
   const toolExecIntervals: Array<[number, number]> = [];
   const mcpToolSet = new Set<string>();
   const skills = meta.skills!;
+  const instructionLoads = meta.instructionLoads!;
   const skillNamesListed = new Set<string>();
   const attachmentSkillSeen = new Set<string>();
   const skillToolIds = new Set<string>();
@@ -277,6 +326,28 @@ export async function parseFile(entry: ScanEntry): Promise<{ turns: TurnRecord[]
     if (parsed.type === "attachment" && parsed.attachment?.type === "deferred_tools_delta") {
       for (const tool of parsed.attachment.addedNames ?? []) {
         if (tool.startsWith("mcp__")) mcpToolSet.add(tool);
+      }
+    }
+
+    // Instruction files Claude Code injected: initial/compaction `instructions` lists and on-demand `nested_memory`.
+    if (parsed.type === "attachment" && parsed.attachment) {
+      const a = parsed.attachment;
+      const ts = parsed.timestamp ?? lastSeenTimestamp ?? "";
+      if (a.type === "instructions" && Array.isArray(a.files)) {
+        const trigger = a.reason === "compaction" ? "compaction" : a.reason === "session_start" ? "session_start" : "initial";
+        for (const f of a.files) {
+          if (typeof f?.path !== "string" || !f.path) continue;
+          addInstructionLoad(instructionLoads, {
+            ts, path: f.path, kind: instructionKind(f.path), scope: instructionScope(f.type, f.path, parsed.cwd, false),
+            chars: typeof f.content === "string" ? f.content.length : 0, trigger, isSubagent: !!entry.isSubagent,
+          });
+        }
+      } else if (a.type === "nested_memory" && typeof a.path === "string" && a.path) {
+        const c = a.content;
+        const chars = typeof c === "string" ? c.length : typeof c?.content === "string" ? c.content.length : 0;
+        addInstructionLoad(instructionLoads, {
+          ts, path: a.path, kind: instructionKind(a.path), scope: "nested", chars, trigger: "nested", isSubagent: !!entry.isSubagent,
+        });
       }
     }
 

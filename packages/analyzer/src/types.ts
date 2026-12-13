@@ -189,6 +189,27 @@ export interface SessionMeta {
   timeline?: TimelineEvent[];
   // Skill invocations (Skill tool calls and invoked_skills attachments) and skill-listing injections.
   skills?: SkillMeta;
+  // Instruction/memory files Claude Code actually injected (instructions + nested_memory attachments), deduped with counts.
+  instructionLoads?: InstructionLoad[];
+}
+
+export type InstructionKind = "CLAUDE.md" | "CLAUDE.local.md" | "memory" | "rules" | "other";
+export type InstructionScope = "user" | "project" | "ancestor" | "local" | "managed" | "nested" | "memory" | "other";
+export type InstructionTrigger = "initial" | "nested" | "compaction" | "session_start";
+
+export interface InstructionLoad {
+  // First sighting of this (path, trigger, thread) combination.
+  ts: string;
+  path: string;
+  kind: InstructionKind;
+  scope: InstructionScope;
+  // Size of the injected content (max across repeats) and tokens estimated via CHARS_PER_TOKEN.
+  chars: number;
+  tokens: number;
+  trigger: InstructionTrigger;
+  isSubagent: boolean;
+  // How many times this exact load was seen (repeats are deduped, not dropped).
+  count: number;
 }
 
 export type SkillInvocationSource = "tool" | "attachment";

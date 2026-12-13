@@ -4,11 +4,12 @@ import { useEffect, useState } from "react";
 import { useParams } from "next/navigation";
 import Link from "next/link";
 import { api, fmtCost, fmtTokens } from "@/lib/api";
-import type { ProjectDetail, ClaudeMdFile, SessionSummary, ProjectMemory } from "@/lib/types";
+import type { ProjectDetail, ClaudeMdFile, SessionSummary, ProjectMemory, ProjectInstructionLoads } from "@/lib/types";
 import { TokenBar } from "./TokenBar";
 import { Breadcrumb } from "./Breadcrumb";
 import { usePagination, Pagination } from "./Pagination";
 import { MemoryExplorer } from "./MemoryExplorer";
+import { InstructionLoadsTable } from "./InstructionLoadsTable";
 
 function CollapsibleCard({
   title,
@@ -39,6 +40,7 @@ export function ProjectPage() {
   const key = params?.key;
   const [project, setProject] = useState<ProjectDetail | null>(null);
   const [memory, setMemory] = useState<ProjectMemory | null>(null);
+  const [loads, setLoads] = useState<ProjectInstructionLoads | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [sort, setSort] = useState<"date" | "cost" | "tokens">("date");
   const [search, setSearch] = useState("");
@@ -51,6 +53,9 @@ export function ProjectPage() {
     api.projectMemory(decodeURIComponent(key))
       .then(setMemory)
       .catch(() => { /* memory is optional */ });
+    api.instructionLoads()
+      .then((r) => setLoads(r.projects.find((p) => p.projectKey === decodeURIComponent(key)) ?? null))
+      .catch(() => { /* actual loads are optional */ });
   }, [key]);
 
   const sessions = project
@@ -115,8 +120,9 @@ export function ProjectPage() {
         <TokenBar usage={project.totals} />
       </section>
 
-      {project.claudeMd.files.length > 0 && (
+      {(project.claudeMd.files.length > 0 || loads?.hasLogs) && (
         <CollapsibleCard title="CLAUDE.md Context Overhead">
+          {project.claudeMd.files.length > 0 && (<>
           <p className="claude-md-note">
             Each session loads these files into the system prompt. Estimated tokens and per-session cost use the Sonnet 4.6 input rate ($3/M tokens).
           </p>
@@ -153,6 +159,13 @@ export function ProjectPage() {
             Across {project.sessionCount} sessions: ~{fmtCost(project.claudeMd.totalPerSessionCostUsd * project.sessionCount)} cumulative context overhead
             ({((project.claudeMd.totalPerSessionCostUsd * project.sessionCount / (project.totalCost || 1)) * 100).toFixed(1)}% of total project cost)
           </p>
+          </>)}
+          {loads && (
+            <div style={{ marginTop: 16 }}>
+              <h3>Actual loads</h3>
+              <InstructionLoadsTable data={loads} />
+            </div>
+          )}
         </CollapsibleCard>
       )}
 

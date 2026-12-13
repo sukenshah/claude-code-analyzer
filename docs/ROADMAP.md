@@ -108,7 +108,7 @@ Show Claude Code's self-reported session cost next to our computed cost; flag dr
 |-----|---------|--------|-------------|
 | 2.1 | Session timeline & recaps (was #6) | done | `system/away_summary`, `ai-title`, `custom-title`, `agent-name`, `last-prompt` |
 | 2.2 | Skill & plugin ROI (was #7) | done | `attachment/invoked_skills`, `skill_listing` |
-| 2.3 | Real CLAUDE.md load tracking (was #8) | todo | `attachment/nested_memory`, `instructions` |
+| 2.3 | Real CLAUDE.md load tracking (was #8) | done | `attachment/nested_memory`, `instructions` |
 | 2.4 | Artifact tracking (was #10) | todo | `frame-link`, `artifact-*` ledgers |
 | 2.5 | Prompt history search (was #11) | todo | `~/.claude/history.jsonl` |
 | 2.6 | Background tasks & scheduling (was #9) — after 2.5 | todo | `attachment/task_status`, `system/scheduled_task_fire`, `session_cron_carry`, `~/.claude/jobs/*` |
@@ -164,3 +164,6 @@ chosen direction. Starts after Phase 3, or earlier if you want new pages built i
 
 ### Log — 2.2 Skill & plugin ROI
 - 2026-12-13: Shipped. `SessionMeta.skills` (invocations from `Skill` tool_use + `invoked_skills` attachments, listing size), schema 10. `buildSkillAnalytics`, MCP `get_skill_analytics`, card on /efficiency. `invoked_skills` is a cumulative snapshot re-sent after compaction/resume — counted once per (session, skill) and only without a matching tool call. Skill cost = prompts that invoked it (overlaps across skills). Real data: 36 invocations, superpowers 32; listing ≈8.5K tokens/session (88 skills), 93 listed skills never invoked. Listing-overhead $ estimate is rough/high (counts subagent turns, which carry their own listings) — refine if it matters.
+
+### Log — 2.3 Real CLAUDE.md load tracking
+- 2026-12-13: Shipped. `SessionMeta.instructionLoads` from `instructions` (files[] with type Project/AutoMem, reason compaction/session_start) and `nested_memory` attachments, schema 11. `buildInstructionLoadAnalytics`; actual-loads table on project page and Context Limit page; section in `get_context_limit_stats`. Real data: disk estimate overshoots (sums every CLAUDE.md within depth 4) — claude-code-analyzer −33%, earth-maps-portal −92%; maths-guru close (−7%). Caveat: per-session actual counts main-thread loads only.

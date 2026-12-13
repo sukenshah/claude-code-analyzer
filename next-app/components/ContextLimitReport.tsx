@@ -2,6 +2,8 @@
 
 import { useState, useEffect } from "react";
 import Link from "next/link";
+import { api } from "@/lib/api";
+import type { InstructionLoadAnalytics } from "@/lib/types";
 
 interface GlobalStats {
   totalLimitHits: number;
@@ -82,6 +84,7 @@ function diagnosis(row: ProjectRow): { label: string; cls: string } | null {
 export function ContextLimitReport() {
   const [data, setData] = useState<ContextLimitData | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [loads, setLoads] = useState<InstructionLoadAnalytics | null>(null);
 
   useEffect(() => {
     fetch("/api/context-limit")
@@ -91,6 +94,10 @@ export function ContextLimitReport() {
         else setData(d);
       })
       .catch((e) => setError(String(e)));
+  }, []);
+
+  useEffect(() => {
+    api.instructionLoads().then(setLoads).catch(() => { /* optional */ });
   }, []);
 
   if (error) return <div className="page-error">{error}</div>;
@@ -245,6 +252,7 @@ export function ContextLimitReport() {
             </section>
           )}
 
+
           {/* Top sessions */}
           {topSessions.length > 0 && (
             <section className="card">
@@ -288,6 +296,45 @@ export function ContextLimitReport() {
             </section>
           )}
         </>
+      )}
+
+      {/* Actual vs estimated CLAUDE.md load */}
+      {loads && loads.projects.some((p) => p.hasLogs) && (
+        <section className="card">
+          <h2>Actual Instruction Loads vs Disk Estimate</h2>
+          <p className="section-desc">
+            What Claude Code actually injected per session (from logs) compared with the CLAUDE.md files found on disk.
+          </p>
+          <table className="table">
+            <thead>
+              <tr>
+                <th>Project</th>
+                <th>Sessions logged</th>
+                <th>Actual / session</th>
+                <th>Actual CLAUDE.md</th>
+                <th>Disk estimate</th>
+                <th>Delta</th>
+              </tr>
+            </thead>
+            <tbody>
+              {loads.projects.filter((p) => p.hasLogs).slice(0, 20).map((p) => (
+                <tr key={p.projectKey}>
+                  <td>
+                    <Link href={`/project/${encodeURIComponent(p.projectKey)}`} className="project-link">{p.projectName}</Link>
+                  </td>
+                  <td>{p.sessionsWithLoads}/{p.totalSessions}</td>
+                  <td>{fmtTokens(p.avgSessionTokens)}</td>
+                  <td>{fmtTokens(p.avgSessionClaudeMdTokens)}</td>
+                  <td>{p.estimatedTokens > 0 ? fmtTokens(p.estimatedTokens) : <span className="model-token-sub">—</span>}</td>
+                  <td>
+                    {p.deltaTokens === null ? "—" : `${p.deltaTokens >= 0 ? "+" : "-"}${fmtTokens(Math.abs(p.deltaTokens))}`}
+                    {p.deltaPct !== null && <span className="model-token-sub"> {p.deltaPct >= 0 ? "+" : ""}{p.deltaPct.toFixed(0)}%</span>}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </section>
       )}
     </div>
   );

@@ -288,3 +288,42 @@ export interface LatencyPart {
   toolExecIgnored: number;
   toolExecByTool: Record<string, { count: number; totalMs: number; maxMs: number }>;
 }
+
+export interface InstructionFileRow {
+  path: string;
+  basename: string;
+  relDir: string;
+  kind: string;
+  scope: string;
+  sessions: number;
+  loads: number;
+  nestedLoads: number;
+  subagentLoads: number;
+  avgTokens: number;
+  maxTokens: number;
+}
+
+export interface ProjectInstructionLoads {
+  projectKey: string;
+  projectName: string;
+  totalSessions: number;
+  sessionsWithLoads: number;
+  files: InstructionFileRow[];
+  avgSessionTokens: number;
+  avgSessionClaudeMdTokens: number;
+  estimatedTokens: number;
+  deltaTokens: number | null;
+  deltaPct: number | null;
+  hasLogs: boolean;
+}
+
+export interface InstructionLoadAnalytics {
+  projects: ProjectInstructionLoads[];
+  totals: {
+    sessionsWithLoads: number;
+    totalSessions: number;
+    byKind: Record<string, number>;
+    byScope: Record<string, number>;
+    byTrigger: Record<string, number>;
+  };
+}
