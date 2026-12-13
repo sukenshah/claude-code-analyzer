@@ -16,6 +16,10 @@ export function middleware(req: NextRequest) {
   const hostname = hostHeader.replace(/:\d+$/, "");
   if (!LOCAL_HOSTS.has(hostname)) return deny();
 
+  // Pages (e.g. /plans) render private files server-side, so the Host check above covers every route.
+  // The cross-site checks below only apply to the API, so ordinary page navigation keeps working.
+  if (!req.nextUrl.pathname.startsWith("/api/")) return NextResponse.next();
+
   const site = req.headers.get("sec-fetch-site");
   if (site && site !== "same-origin" && site !== "none") return deny();
 
@@ -28,4 +32,4 @@ export function middleware(req: NextRequest) {
   return NextResponse.next();
 }
 
-export const config = { matcher: "/api/:path*" };
+export const config = { matcher: ["/((?!_next/static|_next/image|favicon.ico).*)"] };
