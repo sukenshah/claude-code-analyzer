@@ -1,11 +1,16 @@
+<!-- HERO_GIF -->
+
 # Claude Code Analyzer
 
 **See where your Claude Code tokens and dollars actually go: per session, per prompt, per project. 100% local.**
+
+A local Claude Code usage analyzer: token usage and cost from your Claude Code session logs, in a web dashboard and as an MCP server that lets Claude answer questions about its own Anthropic API spend.
 
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 ![Node >=20](https://img.shields.io/badge/node-%3E%3D20-339933.svg)
 ![Runs locally](https://img.shields.io/badge/runs-locally-success.svg)
 ![MCP server](https://img.shields.io/badge/MCP-server-8A2BE2.svg)
+![Claude Code](https://img.shields.io/badge/for-Claude%20Code-D97757.svg)
 
 <p align="center">
   <img src="docs/screenshots/overview.png" width="49%" alt="Overview, light theme">
@@ -153,6 +158,27 @@ Try asking:
 
 For a one-command report, run the `/usage-report` skill (in `.claude/skills/usage-report`) from any session that has the `usage-analyzer` MCP configured.
 
+## How it compares
+
+[ccusage](https://github.com/ryoppippi/ccusage) is a popular CLI for Claude Code token usage and cost. It is fast, installs with `npx ccusage@latest`, and covers daily, weekly, monthly and per-session reports, 5-hour billing blocks, a Claude Code statusline, JSON output and an offline pricing mode. It also reads logs from many other coding agents. If you want a quick number in your terminal, it is a great choice.
+
+This project is a local web app plus MCP server aimed at the "why did it cost that" questions:
+
+| | ccusage | Claude Code Analyzer |
+| --- | --- | --- |
+| Interface | CLI (tables, JSON), statusline | Web dashboard and MCP server |
+| Time views | Daily, weekly, monthly, session, 5-hour blocks | Same totals plus per-prompt and per-turn cost, session timeline, hour-of-day patterns |
+| Agents covered | Claude Code and many others | Claude Code only |
+| Cost reconciliation vs Claude Code's own figure | No | Yes, per model and per session |
+| Context tax, compaction and context-limit analysis | No | Yes |
+| Subagent, skill and plugin ROI | No | Yes |
+| Recommendations with estimated $ savings | No | Yes |
+| Session quality (facets), productivity ROI | No | Yes |
+| Prompt-history and artifact search | No | Yes |
+| MCP tools for Claude Code | None documented in its README | 26 tools |
+
+The two complement each other: use ccusage for fast terminal reports across agents, and this analyzer when you want to dig into a specific session, prompt or habit.
+
 ## Privacy
 
 - Everything runs on your machine. No telemetry, no accounts, no outbound requests.
@@ -202,6 +228,8 @@ Cache-write tiers (5-minute vs 1-hour), subagent attribution and rounding all di
 Only as far back as your retained JSONL files. The stats cache can extend token counts (no cost) further back.
 
 ## Contributing
+
+See [CONTRIBUTING.md](CONTRIBUTING.md) and [CHANGELOG.md](CHANGELOG.md). Quick check:
 
 ```bash
 npm install
