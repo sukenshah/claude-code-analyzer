@@ -234,6 +234,8 @@ export interface SessionMeta {
   contextInjections?: ContextInjection[];
   // Injections seen beyond MAX_CONTEXT_INJECTIONS (not stored).
   contextInjectionsDropped?: number;
+  // Files the user edited outside Claude (edited_text_file), top MAX_HUMAN_EDITS by count.
+  humanEdits?: HumanEditEntry[];
 }
 
 export type ContextInjectionKind = "hook" | "tools" | "mcp" | "agents";
@@ -261,6 +263,17 @@ export interface FileChurnEntry {
   snapshots: number;
   // Edits that exactly undo an earlier edit (old/new swapped) or Writes restoring earlier content (content hashes only).
   reverts: number;
+  // Timestamps of the successful edits (first MAX_CHURN_EDIT_TS, ascending); used to date "Claude edited, then you touched up".
+  editTs?: string[];
+}
+
+// edited_text_file attachments: the user changed a file outside Claude mid-session. Paths and times only, never content.
+export interface HumanEditEntry {
+  // Project-relative when under the session cwd, else absolute (same convention as FileChurnEntry).
+  path: string;
+  count: number;
+  firstTs: string;
+  lastTs: string;
 }
 
 export interface ApiRequestMeta {

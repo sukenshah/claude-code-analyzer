@@ -3,7 +3,7 @@ import { join } from "path";
 import { homedir } from "os";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
-import { analyze, formatCost, simulateCost, isKnownModel, getActiveSessions, getLiveSessionView, readStatsCache, buildLongTermHistory, buildEfficiencyInsights, buildPermissionModeStats, buildCompactionQuality, buildCostReconciliation, buildSubagentAnalytics, buildSkillAnalytics, buildContextTax, buildArtifactAnalytics, buildBackgroundAnalytics, buildCodeChurn, readFileHistoryStats, buildApiRequestStats, searchPrompts, buildInstructionLoadAnalytics, readProjectMemory, resolveClaudeProjectsDir, getProjectName } from "@claude-analyzer/analyzer";
+import { analyze, formatCost, simulateCost, isKnownModel, getActiveSessions, getLiveSessionView, readStatsCache, buildLongTermHistory, buildEfficiencyInsights, buildPermissionModeStats, buildCompactionQuality, buildCostReconciliation, buildSubagentAnalytics, buildSkillAnalytics, buildContextTax, buildArtifactAnalytics, buildBackgroundAnalytics, buildCodeChurn, buildHumanEdits, readFileHistoryStats, buildApiRequestStats, searchPrompts, buildInstructionLoadAnalytics, readProjectMemory, resolveClaudeProjectsDir, getProjectName } from "@claude-analyzer/analyzer";
 import type { AnalysisResult } from "@claude-analyzer/analyzer";
 
 let cachedResult: AnalysisResult | null = null;
@@ -1758,7 +1758,7 @@ export function registerTools(server: McpServer): void {
       description:
         "Code churn / edit thrash: per file, successful Edit/Write/MultiEdit/NotebookEdit calls, distinct prompts that edited it, file-history snapshot versions, " +
         "exact reverts (an edit undoing an earlier one, or a Write restoring earlier content; compared by hash, content is never stored) and the cost of the prompts that edited it. " +
-        "Thrash = any revert, or 5+ edits over 3+ prompts. Also summarises the ~/.claude/file-history backup directory (names/sizes only).",
+        "Thrash = any revert, or 5+ edits over 3+ prompts. Also lists files you edited outside Claude (edited_text_file) with the share you touched up after Claude edited them and the time to touch-up, and summarises the ~/.claude/file-history backup directory (names/sizes only).",
       inputSchema: {
         project: z.string().optional().describe("Project name/path substring to filter. Omit for all projects."),
         days: z.number().optional().default(0).describe("Lookback window in days by session last activity (default 0 = all time)."),
@@ -1769,6 +1769,7 @@ export function registerTools(server: McpServer): void {
     async (input) => {
       const result = await getResult();
       const c = buildCodeChurn(result.sessions.values(), { days: input.days, project: input.project, limit: input.limit, thrashOnly: input.thrash_only });
+      const he = buildHumanEdits(result.sessions.values(), { days: input.days, project: input.project });
       const fh = readFileHistoryStats();
       const lines = [
         `Code churn: ${c.totalEdits} edits over ${c.files} files in ${c.sessionsWithChurn} sessions; ${c.thrashFiles} thrash files (cost of their prompts ${formatCost(c.thrashCost)}), ${c.totalReverts} reverts, ${c.totalSnapshots} snapshot versions.`,
@@ -1778,6 +1779,11 @@ export function registerTools(server: McpServer): void {
         fh.exists
           ? `file-history: ${fh.sessionDirs} session dirs, ${fh.backupFiles} backups, ${fmtTokens(fh.totalBytes)}B total (largest ${fmtTokens(fh.largestBytes)}B); versions ${Object.entries(fh.byVersion).map(([k, v]) => `${k}:${v}`).join(" ") || "none"}.`
           : `file-history: directory not found.`,
+        ...(he.sessionsWithEdits > 0 ? [
+          ``,
+          `Your edits (edited_text_file: you changed a file outside Claude): ${he.files} files, ${he.totalEdits} edits in ${he.sessionsWithEdits} sessions. You touched up ${he.touchedUpFiles} of ${he.claudeEditedFiles} files Claude edited (${(he.touchedUpPct * 100).toFixed(1)}%)${he.medianMinutes === null ? "" : `; median ${he.medianMinutes < 1 ? `${Math.round(he.medianMinutes * 60)}s` : `${he.medianMinutes.toFixed(1)}m`} after Claude's last edit (p90 ${he.p90Minutes!.toFixed(1)}m, ${he.datedFiles} dated files)`}.`,
+          ...he.rows.slice(0, input.limit ?? 15).map((r) => `  ${r.touchedUp ? "!" : " "} ${String(r.userEdits).padStart(3)} yours  ${String(r.claudeEdits).padStart(3)} Claude  ${(r.minutesAfterClaude === null ? "n/a" : `${r.minutesAfterClaude.toFixed(1)}m`).padStart(7)} after  ${r.path}  [${r.projectName}]`),
+        ] : [`Your edits: none recorded.`]),
         `Note: edit counts are limited to the top 200 files per session; prompt cost is the whole prompt (all files edited in it), so rows overlap.`,
       ];
       return { content: [{ type: "text", text: lines.join("\n") }] };

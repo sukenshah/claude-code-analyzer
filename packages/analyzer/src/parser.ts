@@ -5,9 +5,9 @@ import { calculateCost, estimateCacheMissCost } from "./cost.js";
 import { addReportedCost } from "./reconcile.js";
 import { CHARS_PER_TOKEN } from "./claude-md.js";
 import { recordTaskStatus, recordScheduledFire, recordCronCarry } from "./background.js";
-import { EDIT_TOOLS, MAX_CHURN_PROMPTS, MAX_EDIT_HISTORY, relPath, absPath, emptyChurn, capChurn } from "./churn.js";
+import { EDIT_TOOLS, MAX_CHURN_PROMPTS, MAX_CHURN_EDIT_TS, MAX_HUMAN_EDITS, MAX_EDIT_HISTORY, relPath, absPath, emptyChurn, capChurn } from "./churn.js";
 import { emptyApiRequests, bump, modelDiffers } from "./api-requests.js";
-import type { FileChurnEntry, PermissionModeChange, CronTaskMeta, BackgroundTaskMeta, ScheduledFireMeta, ArtifactMeta, TurnRecord, ScanEntry, SessionMeta, LatencyMeta, LatencyPart, CompactEvent, ReportedCost, TimelineEvent, SkillInvocation, SkillMeta, InstructionLoad, ContextInjection, ContextInjectionKind } from "./types.js";
+import type { FileChurnEntry, PermissionModeChange, CronTaskMeta, BackgroundTaskMeta, ScheduledFireMeta, ArtifactMeta, TurnRecord, ScanEntry, SessionMeta, LatencyMeta, LatencyPart, CompactEvent, ReportedCost, TimelineEvent, SkillInvocation, SkillMeta, InstructionLoad, ContextInjection, ContextInjectionKind, HumanEditEntry } from "./types.js";
 
 interface RawUsage {
   input_tokens?: number;
@@ -76,6 +76,7 @@ interface RawLine {
     reason?: string;
     files?: Array<{ path?: string; type?: string; content?: string }>;
     hookName?: string;
+    filename?: string;
     hookKinds?: string[];
     addedLines?: string[];
     addedBlocks?: string[];
@@ -298,6 +299,7 @@ export function emptyMeta(): SessionMeta {
     apiRequests: emptyApiRequests(),
     contextInjections: [],
     contextInjectionsDropped: 0,
+    humanEdits: [],
   };
 }
 
@@ -384,6 +386,7 @@ export async function parseFile(entry: ScanEntry): Promise<{ turns: TurnRecord[]
   const skills = meta.skills!;
   const instructionLoads = meta.instructionLoads!;
   const ctxInjections = meta.contextInjections!;
+  const humanEdits = new Map<string, HumanEditEntry>();
   const skillNamesListed = new Set<string>();
   const bgTasks = new Map<string, BackgroundTaskMeta>();
   const fires: ScheduledFireMeta[] = [];
@@ -590,6 +593,15 @@ export async function parseFile(entry: ScanEntry): Promise<{ turns: TurnRecord[]
       }
     }
 
+    // Files the user edited outside Claude (path + time only; the snippet is never kept).
+    if (parsed.type === "attachment" && parsed.attachment?.type === "edited_text_file" && typeof parsed.attachment.filename === "string" && parsed.attachment.filename) {
+      const ts = parsed.timestamp ?? lastSeenTimestamp ?? "";
+      const path = absPath(parsed.attachment.filename, parsed.cwd);
+      const h = humanEdits.get(path);
+      if (h) { h.count++; if (ts > h.lastTs) h.lastTs = ts; if (ts && (!h.firstTs || ts < h.firstTs)) h.firstTs = ts; }
+      else if (humanEdits.size < 2000) humanEdits.set(path, { path, count: 1, firstTs: ts, lastTs: ts });
+    }
+
     // Background tasks (task_status attachments) and scheduled/cron fires.
     if (parsed.type === "attachment" && parsed.attachment?.type === "task_status") {
       recordTaskStatus(bgTasks, parsed.attachment as unknown as Record<string, unknown>, parsed.timestamp ?? lastSeenTimestamp ?? "");
@@ -785,6 +797,7 @@ export async function parseFile(entry: ScanEntry): Promise<{ turns: TurnRecord[]
               const hist = churnHist.get(pe.path) ?? { pairs: [], writes: [] };
               churnHist.set(pe.path, hist);
               ce.edits++;
+              if (parsed.timestamp && ce.editTs!.length < MAX_CHURN_EDIT_TS) ce.editTs!.push(parsed.timestamp);
               if (pe.promptId && ce.prompts.length < MAX_CHURN_PROMPTS && !ce.prompts.includes(pe.promptId)) ce.prompts.push(pe.promptId);
               let reverted = false;
               for (const [o, n] of pe.pairs) {
@@ -988,6 +1001,7 @@ export async function parseFile(entry: ScanEntry): Promise<{ turns: TurnRecord[]
 
   for (const t of turns) if (t.messageId) t.toolUseCount = toolUseByMsg.get(t.messageId) ?? 0;
   for (const [p, vs] of snapVersions) { if (churn.has(p) || churn.size < 5000) churnOf(p).snapshots = vs.size; }
+  meta.humanEdits = [...humanEdits.values()].sort((a, b) => b.count - a.count || a.path.localeCompare(b.path)).slice(0, MAX_HUMAN_EDITS).map((e) => ({ ...e, path: relPath(e.path, firstCwd) }));
   meta.fileChurn = capChurn([...churn.values()].map((e) => ({ ...e, path: relPath(e.path, firstCwd) })));
   meta.mcpTools = [...mcpToolSet];
   for (const e of artifactEntries) e.title = e.title ?? artifactTitles.get(e.slug);

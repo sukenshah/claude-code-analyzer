@@ -1,11 +1,13 @@
 import { readdirSync, statSync } from "fs";
 import { join, isAbsolute, resolve, normalize as pathNormalize } from "path";
 import { homedir } from "os";
-import type { FileChurnEntry, SessionRecord } from "./types.js";
+import type { FileChurnEntry, HumanEditEntry, SessionRecord } from "./types.js";
 import { filterSessions, promptCostsBySession } from "./prompt-cost.js";
 
 export const MAX_CHURN_FILES = 200;
 export const MAX_CHURN_PROMPTS = 50;
+export const MAX_CHURN_EDIT_TS = 20;
+export const MAX_HUMAN_EDITS = 200;
 // Revert-detection history kept per path while parsing (hashes only, never content).
 export const MAX_EDIT_HISTORY = 200;
 
@@ -25,7 +27,7 @@ export function absPath(p: string, cwd: string | undefined | null): string {
 }
 
 export function emptyChurn(path: string): FileChurnEntry {
-  return { path, edits: 0, prompts: [], snapshots: 0, reverts: 0 };
+  return { path, edits: 0, prompts: [], snapshots: 0, reverts: 0, editTs: [] };
 }
 
 /** Keep the top MAX_CHURN_FILES by edits (then snapshots). */
@@ -38,7 +40,8 @@ export function mergeFileChurn(a: FileChurnEntry[] = [], b: FileChurnEntry[] = [
   for (const e of [...a, ...b]) {
     const key = pathNormalize(e.path);
     const hit = m.get(key);
-    if (!hit) { m.set(key, { ...e, path: key, prompts: [...e.prompts] }); continue; }
+    if (!hit) { m.set(key, { ...e, path: key, prompts: [...e.prompts], editTs: [...(e.editTs ?? [])] }); continue; }
+    hit.editTs = [...(hit.editTs ?? []), ...(e.editTs ?? [])].sort().slice(0, MAX_CHURN_EDIT_TS);
     hit.edits += e.edits; hit.snapshots += e.snapshots; hit.reverts += e.reverts;
     for (const p of e.prompts) if (hit.prompts.length < MAX_CHURN_PROMPTS && !hit.prompts.includes(p)) hit.prompts.push(p);
   }
@@ -140,4 +143,109 @@ export function readFileHistoryStats(dir = join(process.env.CLAUDE_HOME_DIR || j
     }
   }
   return out;
+}
+
+export function mergeHumanEdits(a: HumanEditEntry[] = [], b: HumanEditEntry[] = []): HumanEditEntry[] {
+  const m = new Map<string, HumanEditEntry>();
+  for (const e of [...a, ...b]) {
+    const key = pathNormalize(e.path);
+    const hit = m.get(key);
+    if (!hit) { m.set(key, { ...e, path: key }); continue; }
+    hit.count += e.count;
+    if (e.firstTs < hit.firstTs) hit.firstTs = e.firstTs;
+    if (e.lastTs > hit.lastTs) hit.lastTs = e.lastTs;
+  }
+  return [...m.values()].sort((x, y) => y.count - x.count || x.path.localeCompare(y.path)).slice(0, MAX_HUMAN_EDITS);
+}
+
+export interface HumanEditRow {
+  path: string;
+  projectName: string;
+  sessions: number;
+  // edited_text_file notices (times the user's outside edit was detected).
+  userEdits: number;
+  // Claude's successful edits to the same file in the same sessions.
+  claudeEdits: number;
+  // The user touched the file after Claude edited it (in some session).
+  touchedUp: boolean;
+  // Median minutes from Claude's last edit before the user's first touch to that touch; null when not dated.
+  minutesAfterClaude: number | null;
+  lastTs: string;
+}
+
+export interface HumanEdits {
+  sessionsInScope: number;
+  sessionsWithEdits: number;
+  // Distinct (project, file) the user edited outside Claude.
+  files: number;
+  totalEdits: number;
+  // Distinct (project, file) Claude edited successfully.
+  claudeEditedFiles: number;
+  // Of those, files the user then touched after Claude's edit.
+  touchedUpFiles: number;
+  touchedUpPct: number;
+  // Minutes from Claude's last edit (before the user's first touch) to the touch, per touched-up file with dated edits.
+  medianMinutes: number | null;
+  p90Minutes: number | null;
+  datedFiles: number;
+  rows: HumanEditRow[];
+}
+
+const quantile = (sorted: number[], q: number) => sorted.length ? sorted[Math.min(sorted.length - 1, Math.floor(q * sorted.length))]! : null;
+
+/**
+ * "Your edits vs Claude's": files the user edited outside Claude mid-session (edited_text_file) joined with code churn.
+ * A file is "touched up after Claude" when, in one session, Claude edited it and the user's first outside edit came
+ * after one of Claude's edits (dated by FileChurnEntry.editTs; an undated Claude edit counts as touched up without minutes).
+ */
+export function buildHumanEdits(sessions: Iterable<SessionRecord>, opts: { days?: number; project?: string; limit?: number } = {}): HumanEdits {
+  const list = filterSessions(sessions, opts);
+  interface Agg { path: string; projectName: string; sess: Set<string>; user: number; claude: number; touched: boolean; mins: number[]; lastTs: string }
+  const by = new Map<string, Agg>();
+  const claudeKeys = new Set<string>();
+  const touchedKeys = new Set<string>();
+  const minutesByKey = new Map<string, number>();
+  let sessionsWithEdits = 0, totalEdits = 0;
+  const get = (s: SessionRecord, path: string) => {
+    const key = `${s.projectKey}\0${path}`;
+    let a = by.get(key);
+    if (!a) { a = { path, projectName: s.projectName, sess: new Set(), user: 0, claude: 0, touched: false, mins: [], lastTs: "" }; by.set(key, a); }
+    return { key, a };
+  };
+  for (const s of list) {
+    const churn = new Map((s.meta.fileChurn ?? []).filter((c) => c.edits > 0).map((c) => [pathNormalize(c.path), c]));
+    for (const c of churn.values()) claudeKeys.add(`${s.projectKey}\0${pathNormalize(c.path)}`);
+    const he = s.meta.humanEdits ?? [];
+    if (he.length > 0) sessionsWithEdits++;
+    for (const h of he) {
+      const path = pathNormalize(h.path);
+      const { key, a } = get(s, path);
+      a.sess.add(s.sessionId); a.user += h.count; totalEdits += h.count;
+      if (h.lastTs > a.lastTs) a.lastTs = h.lastTs;
+      const c = churn.get(path);
+      if (!c) continue;
+      a.claude += c.edits;
+      const first = Date.parse(h.firstTs);
+      const before = (c.editTs ?? []).map((t) => Date.parse(t)).filter((t) => Number.isFinite(t) && t <= first);
+      if (before.length > 0) {
+        a.touched = true; touchedKeys.add(key);
+        const mins = (first - Math.max(...before)) / 60000;
+        a.mins.push(mins);
+        const prev = minutesByKey.get(key);
+        if (prev === undefined || mins < prev) minutesByKey.set(key, mins);
+      } else if ((c.editTs ?? []).length === 0) { a.touched = true; touchedKeys.add(key); }
+    }
+  }
+  const mins = [...minutesByKey.values()].sort((x, y) => x - y);
+  const rows: HumanEditRow[] = [...by.values()].map((a) => {
+    const m = [...a.mins].sort((x, y) => x - y);
+    return { path: a.path, projectName: a.projectName, sessions: a.sess.size, userEdits: a.user, claudeEdits: a.claude, touchedUp: a.touched, minutesAfterClaude: m.length ? quantile(m, 0.5) : null, lastTs: a.lastTs };
+  }).sort((x, y) => Number(y.touchedUp) - Number(x.touchedUp) || y.userEdits - x.userEdits || x.path.localeCompare(y.path));
+  const touchedUpFiles = [...touchedKeys].filter((k) => claudeKeys.has(k)).length;
+  return {
+    sessionsInScope: list.length, sessionsWithEdits, files: by.size, totalEdits, claudeEditedFiles: claudeKeys.size, touchedUpFiles,
+    touchedUpPct: claudeKeys.size ? touchedUpFiles / claudeKeys.size : 0,
+    medianMinutes: quantile(mins, 0.5), p90Minutes: quantile(mins, 0.9), datedFiles: mins.length,
+    rows: opts.limit ? rows.slice(0, opts.limit) : rows,
+  };
 }

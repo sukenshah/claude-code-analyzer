@@ -30,7 +30,8 @@ const DB_PATH = join(DB_DIR, "cache.db");
 // v18: reportedCost.unknownModelCost (cost-state hasUnknownModelCost: Claude Code used a fallback price).
 // v19: reportedCost.windows per process: a resumed process that restores a flushed cost-state (same startTime) covers only its own turns; unflushed processes in between are unreported, not drift.
 // v20: contextInjections (hook / tool-listing / MCP-instruction / agent-listing sizes) in session meta.
-const SCHEMA_VERSION = 20;
+// v21: humanEdits (edited_text_file paths/times) and FileChurnEntry.editTs in session meta.
+const SCHEMA_VERSION = 21;
 
 let db: Database.Database | null = null;
 
@@ -281,6 +282,7 @@ export function loadCachedMeta(filePath: string): SessionMeta {
     parsed.apiRequests = parsed.apiRequests ?? emptyApiRequests();
     parsed.contextInjections = parsed.contextInjections ?? [];
     parsed.contextInjectionsDropped = parsed.contextInjectionsDropped ?? 0;
+    parsed.humanEdits = parsed.humanEdits ?? [];
     // Pre-v7 meta had a flat latency object; drop it rather than misattribute it.
     parsed.latency = parsed.latency?.main && parsed.latency?.subagent ? parsed.latency : emptyLatency();
     return parsed;

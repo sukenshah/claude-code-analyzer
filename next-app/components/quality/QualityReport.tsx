@@ -8,6 +8,7 @@ import { fmtPct } from "../insights/shared";
 import { ToolReliability } from "../insights/ToolReliability";
 import { DenialsApiErrors } from "../insights/DenialsApiErrors";
 import { ChurnedFiles } from "../insights/ChurnedFiles";
+import { YourEdits } from "./YourEdits";
 import { ApiRequests } from "../insights/ApiRequests";
 import { OutcomesTab } from "./OutcomesTab";
 import { RoiTab } from "./RoiTab";
@@ -62,6 +63,7 @@ export function QualityReport() {
             <KpiCard label="Reverts" value={kv(eff, (d) => d.codeChurn.totalReverts.toLocaleString(), effErr)} sub="edits undone" />
           </KpiRow>
           <ChurnedFiles data={eff?.codeChurn} error={effErr} />
+          <YourEdits />
         </>
       )}
 

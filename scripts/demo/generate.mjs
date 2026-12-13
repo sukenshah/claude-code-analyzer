@@ -257,6 +257,8 @@ function genSession(S) {
     emit({ type: "file-history-snapshot", messageId: uuid(), isSnapshotUpdate: true, snapshot: { messageId: uuid(), timestamp: iso(t), trackedFileBackups: { [rel]: { backupFileName: `${hex(16)}@v${v}`, version: v, backupTime: iso(t) } } } });
   }
 
+  // Files the user will edit by hand before the next prompt (edited_text_file attachments).
+  const touchUps = [];
   function editStep(promptId, forced) {
     const path = forced?.path ?? `${cwd}/${pick(proj.pool)}`;
     const toolId = `toolu_${hex(20)}`;
@@ -271,6 +273,7 @@ function genSession(S) {
       const add = int(2, 38), rem = int(0, 14);
       seg.added += add; seg.removed += rem; linesAdded += add; linesRemoved += rem; filesModified.add(path);
       snapshot(path);
+      if (S.i % 3 === 0 && !forced && chance(0.35)) touchUps.push(path);
     }
   }
 
@@ -383,6 +386,7 @@ function genSession(S) {
     if (origin === "human" && S.i % 8 === 6 && p === 1) origin = "peer";
 
     const promptStart = t;
+    for (const tp of touchUps.splice(0)) emit(base({ type: "attachment", timestamp: iso(t), attachment: { type: "edited_text_file", filename: tp, snippet: "(edited by user)", rereadEntry: { timestamp: t, contentHash: hex(16), contentLength: int(200, 4000) } } }));
     if (S.i % 2 === 0 && origin === "human") emit(base({ type: "attachment", timestamp: iso(t), attachment: { type: "hook_additional_context", hookName: "UserPromptSubmit", hookEvent: "UserPromptSubmit", hookKinds: ["PluginHookText memory-guard@acme-plugins"], content: [BOILER.repeat(3)] } }));
     userRow({ promptId, origin, permissionMode: mode, entrypoint: "cli", message: { role: "user", content: text } });
     if (origin === "human" || origin === "peer") history.push({ display: text, pastedContents: {}, timestamp: t, project: cwd, ...(chance(0.7) ? { sessionId: sid } : {}) });

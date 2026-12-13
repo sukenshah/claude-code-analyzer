@@ -788,6 +788,23 @@ describe("get_efficiency_insights latency section", () => {
   });
 });
 
+// ─── get_code_churn ──────────────────────────────────────────────────────────
+
+describe("get_code_churn your edits", () => {
+  test("reports touch-up share and time after Claude", async () => {
+    const fileChurn = [{ path: "src/a.ts", edits: 1, prompts: [], snapshots: 0, reverts: 0, editTs: ["2024-06-15T10:00:00.000Z"] }];
+    const humanEdits = [{ path: "src/a.ts", count: 2, firstTs: "2024-06-15T10:06:00.000Z", lastTs: "2024-06-15T10:07:00.000Z" }];
+    const session = makeSession({ turns: [makeTurn()], meta: { ...EMPTY_META, fileChurn, humanEdits } });
+    const project = makeProject({ sessions: [session] });
+    setCachedResult(makeResult({ projects: new Map([[project.projectKey, project]]), sessions: new Map([[session.sessionId, session]]) }));
+    const server = new MockServer();
+    registerTools(server as unknown as McpServer);
+    const text = await server.text("get_code_churn", { days: 0 });
+    expect(text).toContain("You touched up 1 of 1 files Claude edited (100.0%)");
+    expect(text).toContain("median 6.0m");
+  });
+});
+
 // ─── get_context_tax ─────────────────────────────────────────────────────────
 
 describe("get_context_tax", () => {
