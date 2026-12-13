@@ -114,3 +114,21 @@ describe("buildInstructionLoadAnalytics", () => {
     expect(p.deltaTokens).toBeNull();
   });
 });
+
+describe("reloads across triggers", () => {
+  test("actual tokens take max per path; reloads reported separately", async () => {
+    const { meta } = await parse([
+      instr([{ path: `${CWD}/CLAUDE.md`, type: "Project", chars: 700 }], "2026-01-01T00:00:00.000Z"),
+      instr([{ path: `${CWD}/CLAUDE.md`, type: "Project", chars: 700 }], "2026-01-01T01:00:00.000Z", { reason: "compaction" }),
+      instr([{ path: `${CWD}/CLAUDE.md`, type: "Project", chars: 700 }], "2026-01-01T02:00:00.000Z", { reason: "session_start" }),
+    ]);
+    expect(meta.instructionLoads!.length).toBeGreaterThan(1);
+    const s = { sessionId: "s", meta } as unknown as SessionRecord;
+    const project = { projectKey: "k", projectName: "p", projectPath: CWD, sessions: [s], claudeMd: { files: [], totalEstimatedTokens: 200, totalPerSessionCostUsd: 0 } } as unknown as ProjectRecord;
+    const p = buildInstructionLoadAnalytics([project]).projects[0];
+    const per = Math.round(700 / CHARS_PER_TOKEN);
+    expect(p.avgSessionClaudeMdTokens).toBe(per);
+    expect(p.avgSessionTokens).toBe(per);
+    expect(p.avgSessionClaudeMdReinjectedTokens).toBe(per * (meta.instructionLoads!.length - 1));
+  });
+});

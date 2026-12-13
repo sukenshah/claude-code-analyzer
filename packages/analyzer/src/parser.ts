@@ -152,12 +152,16 @@ const VERSIONING_ACTIONS = new Set(["publish", "edit", "create"]);
 const ARTIFACT_URL_ID = /\/artifact\/([A-Za-z0-9_-]+)/;
 
 /** Fold `b` into `a` (same artifact): sum counts, widen the time range, union prompts, keep first title/url. */
-function foldArtifact(a: ArtifactMeta, b: ArtifactMeta): void {
+export function foldArtifact(a: ArtifactMeta, b: ArtifactMeta): void {
   if (b.firstTs && (!a.firstTs || b.firstTs < a.firstTs)) a.firstTs = b.firstTs;
   if (b.lastTs > a.lastTs) a.lastTs = b.lastTs;
   a.versions += b.versions;
   for (const [k, v] of Object.entries(b.actions)) a.actions[k] = (a.actions[k] ?? 0) + v;
-  for (const p of b.promptIds) if (a.promptIds.length < MAX_ARTIFACT_PROMPTS && !a.promptIds.includes(p)) a.promptIds.push(p);
+  for (const p of b.promptIds) {
+    if (a.promptIds.includes(p)) continue;
+    if (a.promptIds.length < MAX_ARTIFACT_PROMPTS) a.promptIds.push(p); else a.promptsTruncated = true;
+  }
+  if (b.promptsTruncated) a.promptsTruncated = true;
   a.title = a.title ?? b.title;
   a.url = a.url ?? b.url;
   // Prefer the UUID slug over a short URL id once known.
@@ -238,6 +242,7 @@ export function emptyMeta(): SessionMeta {
     artifacts: [],
     backgroundTasks: [],
     scheduledFires: [],
+    scheduledFireCount: 0,
     cronTasks: [],
   };
 }
@@ -326,6 +331,7 @@ export async function parseFile(entry: ScanEntry): Promise<{ turns: TurnRecord[]
   const skillNamesListed = new Set<string>();
   const bgTasks = new Map<string, BackgroundTaskMeta>();
   const fires: ScheduledFireMeta[] = [];
+  let fireCount = 0;
   const cronTasks = new Map<string, CronTaskMeta>();
   const attachmentSkillSeen = new Set<string>();
   const skillToolIds = new Set<string>();
@@ -435,6 +441,7 @@ export async function parseFile(entry: ScanEntry): Promise<{ turns: TurnRecord[]
     } else if (parsed.type === "attachment" && parsed.attachment?.type === "session_cron_carry") {
       recordCronCarry(cronTasks, parsed.attachment as unknown as Record<string, unknown>);
     } else if (parsed.type === "system" && parsed.subtype === "scheduled_task_fire") {
+      fireCount++;
       recordScheduledFire(fires, parsed as unknown as Record<string, unknown>, parsed.timestamp ?? lastSeenTimestamp ?? "");
     }
 
@@ -750,6 +757,7 @@ export async function parseFile(entry: ScanEntry): Promise<{ turns: TurnRecord[]
   meta.artifacts = mergeArtifactLists(artifactEntries);
   meta.backgroundTasks = [...bgTasks.values()];
   meta.scheduledFires = fires;
+  meta.scheduledFireCount = fireCount;
   meta.cronTasks = [...cronTasks.values()];
   skills.listing.names = [...skillNamesListed];
   for (const c of meta.compactEvents) {

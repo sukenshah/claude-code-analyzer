@@ -1,7 +1,8 @@
-import { existsSync, readFileSync } from "fs";
+import { existsSync, readFileSync, statSync } from "fs";
 import { join } from "path";
 import { homedir } from "os";
 import { getProjectName } from "./scanner.js";
+import { promptCostsBySession } from "./prompt-cost.js";
 import type { SessionRecord } from "./types.js";
 
 export interface HistoryEntry {
@@ -33,6 +34,8 @@ export interface PromptSearchOptions {
   regex?: boolean;
   // Sessions (from analyze()) used to link hits to a session and prompt cost.
   sessions?: Iterable<SessionRecord>;
+  // Time budget for regex scans in ms (default REGEX_BUDGET_MS).
+  budgetMs?: number;
   // Override "now" (tests).
   now?: number;
 }
@@ -41,6 +44,7 @@ export interface PromptSearchResult {
   hits: PromptHit[];
   total: number; // matches before the limit
   error?: string; // e.g. invalid regex
+  truncated?: boolean; // regex scan stopped at the time budget; results are partial
 }
 
 /** Claude Code's projects-dir encoding of a cwd: every non-alphanumeric char becomes "-". */
@@ -52,8 +56,15 @@ export function resolveHistoryFile(): string {
   return process.env.CLAUDE_HISTORY_FILE || join(homedir(), ".claude", "history.jsonl");
 }
 
+const historyCache = new Map<string, { key: string; entries: HistoryEntry[] }>();
+
+/** Parsed history entries, cached per file by mtime + size. Treat the returned array as read-only. */
 export function readPromptHistory(file = resolveHistoryFile()): HistoryEntry[] {
   if (!existsSync(file)) return [];
+  let key = "";
+  try { const st = statSync(file); key = `${st.mtimeMs}:${st.size}`; } catch { return []; }
+  const hit = historyCache.get(file);
+  if (hit && hit.key === key) return hit.entries;
   const out: HistoryEntry[] = [];
   for (const line of readFileSync(file, "utf8").split("\n")) {
     if (!line.trim()) continue;
@@ -67,6 +78,7 @@ export function readPromptHistory(file = resolveHistoryFile()): HistoryEntry[] {
       });
     } catch { /* skip malformed line */ }
   }
+  historyCache.set(file, { key, entries: out });
   return out;
 }
 
@@ -78,8 +90,7 @@ interface SessionIdx { sessionId: string; projectKey: string; start: number; end
 function indexSessions(sessions: Iterable<SessionRecord>): SessionIdx[] {
   const out: SessionIdx[] = [];
   for (const s of sessions) {
-    const cost = new Map<string, number>();
-    for (const t of s.turns) if (t.promptId) cost.set(t.promptId, (cost.get(t.promptId) ?? 0) + t.cost.totalCost);
+    const cost = promptCostsBySession(s);
     const prompts: PromptPoint[] = [];
     for (const e of s.meta.timeline ?? []) {
       if (e.kind === "prompt" && e.promptId) prompts.push({ ts: Date.parse(e.ts), promptId: e.promptId });
@@ -117,10 +128,19 @@ function link(h: HistoryEntry, idx: SessionIdx[]): { sessionId?: string; promptI
   return { sessionId: s.sessionId, promptId: p.promptId, promptCost: s.cost.get(p.promptId) };
 }
 
+export const MAX_REGEX_LENGTH = 200;
+export const REGEX_BUDGET_MS = 1500;
+// Group containing a quantifier that is itself quantified, e.g. (a+)+ or (.*)* or (a*){2,}.
+const NESTED_QUANTIFIER = /\([^)]*[+*][^)]*\)[+*{]/;
+
 /** Case-insensitive substring (default) or regex search over everything typed to Claude Code, newest first. */
 export function searchPrompts(query: string, opts: PromptSearchOptions = {}, history?: HistoryEntry[]): PromptSearchResult {
   const q = query ?? "";
   let re: RegExp;
+  if (opts.regex) {
+    if (q.length > MAX_REGEX_LENGTH) return { hits: [], total: 0, error: `Regex too long (max ${MAX_REGEX_LENGTH} characters)` };
+    if (NESTED_QUANTIFIER.test(q)) return { hits: [], total: 0, error: "Regex rejected: nested quantifiers (e.g. (a+)+) can hang the search" };
+  }
   try {
     re = opts.regex
       ? new RegExp(q, "gi")
@@ -135,7 +155,10 @@ export function searchPrompts(query: string, opts: PromptSearchOptions = {}, his
   const limit = opts.limit && opts.limit > 0 ? opts.limit : 50;
 
   const matched: Array<{ h: HistoryEntry; ranges: Array<[number, number]> }> = [];
+  const deadline = Date.now() + (opts.budgetMs ?? REGEX_BUDGET_MS);
+  let truncated = false;
   for (const h of entries) {
+    if (opts.regex && Date.now() > deadline) { truncated = true; break; }
     if (h.ts < cutoff) continue;
     if (proj && !h.project.toLowerCase().includes(proj) && !h.projectKey.toLowerCase().includes(proj)) continue;
     const ranges: Array<[number, number]> = [];
@@ -159,5 +182,5 @@ export function searchPrompts(query: string, opts: PromptSearchOptions = {}, his
     ts: h.ts, project: h.project, projectKey: h.projectKey, projectName: getProjectName(h.projectKey),
     text: h.text, matchRanges: ranges, ...link(h, idx),
   }));
-  return { hits, total: matched.length };
+  return truncated ? { hits, total: matched.length, truncated } : { hits, total: matched.length };
 }

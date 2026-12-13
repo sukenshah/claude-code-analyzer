@@ -7,11 +7,11 @@ import Link from "next/link";
 interface SessionRow { sessionId: string; projectKey: string; projectName: string; versions: number; prompts: number; cost: number }
 interface ArtifactRow {
   slug: string; title?: string; url?: string; firstTs: string; lastTs: string; sessions: number; versions: number;
-  actions: Record<string, number>; prompts: number; cost: number; costPerVersion: number; bySession: SessionRow[];
+  actions: Record<string, number>; prompts: number; promptsTruncated?: boolean; cost: number; costPerVersion: number; bySession: SessionRow[];
 }
 interface Analytics {
   sessionsInScope: number; sessionsWithArtifacts: number; totalArtifacts: number; totalVersions: number;
-  totalPrompts: number; totalCost: number; artifacts: ArtifactRow[];
+  totalPrompts: number; totalCost: number; anyPromptsTruncated?: boolean; artifacts: ArtifactRow[];
 }
 
 function fmtCost(n: number): string {
@@ -73,12 +73,13 @@ export function ArtifactAnalytics() {
                   <td>{a.sessions}</td>
                   <td>{a.versions}</td>
                   <td className="mono">{Object.entries(a.actions).map(([k, v]) => `${k}:${v}`).join(" ")}</td>
-                  <td>{fmtCost(a.cost)}</td>
+                  <td>{fmtCost(a.cost)}{a.promptsTruncated && <span title="Prompt list hit the cap: cost may be understated"> *</span>}</td>
                   <td>{a.versions ? fmtCost(a.costPerVersion) : "-"}</td>
                 </tr>
               ))}
             </tbody>
           </table>
+          {data.anyPromptsTruncated && <p className="method-note">* Prompt list hit the per-artifact cap; cost may be understated.</p>}
           {data.artifacts.length > 25 && <p className="method-note">Showing 25 of {data.artifacts.length}.</p>}
         </>
       )}

@@ -197,6 +197,8 @@ export interface SessionMeta {
   backgroundTasks?: BackgroundTaskMeta[];
   // Scheduled/cron task fires (system/scheduled_task_fire records), bounded.
   scheduledFires?: ScheduledFireMeta[];
+  // Exact number of scheduled fires seen (scheduledFires keeps only the newest MAX_SCHEDULED_FIRES).
+  scheduledFireCount?: number;
   // Cron task definitions carried across resume (session_cron_carry attachments), deduped by id.
   cronTasks?: CronTaskMeta[];
 }
@@ -240,6 +242,8 @@ export interface ArtifactMeta {
   actions: Record<string, number>;
   // Prompts during which the artifact was touched (bounded).
   promptIds: string[];
+  // True once a prompt id was dropped because the per-artifact cap was reached (cost may be understated).
+  promptsTruncated?: boolean;
 }
 
 export type InstructionKind = "CLAUDE.md" | "CLAUDE.local.md" | "memory" | "rules" | "other";

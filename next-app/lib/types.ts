@@ -326,6 +326,8 @@ export interface ProjectInstructionLoads {
   files: InstructionFileRow[];
   avgSessionTokens: number;
   avgSessionClaudeMdTokens: number;
+  avgSessionReinjectedTokens: number;
+  avgSessionClaudeMdReinjectedTokens: number;
   estimatedTokens: number;
   deltaTokens: number | null;
   deltaPct: number | null;

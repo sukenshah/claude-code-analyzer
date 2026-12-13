@@ -23,10 +23,13 @@ export interface ProjectInstructionLoads {
   totalSessions: number;
   sessionsWithLoads: number;
   files: InstructionFileRow[];
-  // Main-thread tokens actually loaded per session (distinct loads, every kind), averaged over sessions with logs.
+  // Main-thread tokens actually loaded per session (largest load of each distinct path, every kind), averaged over sessions with logs.
   avgSessionTokens: number;
   // Same, restricted to CLAUDE.md-kind files: the figure comparable to the disk estimate.
   avgSessionClaudeMdTokens: number;
+  // Tokens re-injected per session beyond the first load of each path (compaction / session_start reloads), averaged over sessions with logs. Not included in the figures above.
+  avgSessionReinjectedTokens: number;
+  avgSessionClaudeMdReinjectedTokens: number;
   // Disk estimate (sum of CLAUDE.md files under the project) kept as fallback and for comparison.
   estimatedTokens: number;
   // avgSessionClaudeMdTokens - estimatedTokens; null when no logged loads.
@@ -61,21 +64,24 @@ export function buildInstructionLoadAnalytics(projects: Iterable<ProjectRecord>)
 
   for (const project of projects) {
     const byPath = new Map<string, { row: InstructionFileRow; sessionSet: Set<string>; tokSum: number; tokN: number }>();
-    let sessionsWithLoads = 0, tokSum = 0, mdSum = 0;
+    let sessionsWithLoads = 0, tokSum = 0, mdSum = 0, reSum = 0, mdReSum = 0;
 
     for (const session of project.sessions) {
       totals.totalSessions++;
       const loads = session.meta.instructionLoads ?? [];
       if (loads.length === 0) continue;
       sessionsWithLoads++;
-      // Per-session total: main thread only, one instance of each distinct (path, trigger) load.
+      // Per-session total: main thread only. Loads are deduped on (path, trigger), so the same file reloaded on
+      // compaction/resume appears several times: "actual" takes the largest load per path; the rest is re-injection.
+      const mainByPath = new Map<string, { kind: InstructionLoad["kind"]; max: number; sum: number }>();
       for (const l of loads) {
         totals.byKind[l.kind] = (totals.byKind[l.kind] ?? 0) + l.count;
         totals.byScope[l.scope] = (totals.byScope[l.scope] ?? 0) + l.count;
         totals.byTrigger[l.trigger] = (totals.byTrigger[l.trigger] ?? 0) + l.count;
         if (!l.isSubagent) {
-          tokSum += l.tokens;
-          if (l.kind === "CLAUDE.md") mdSum += l.tokens;
+          const m = mainByPath.get(l.path) ?? { kind: l.kind, max: 0, sum: 0 };
+          m.max = Math.max(m.max, l.tokens); m.sum += l.tokens;
+          mainByPath.set(l.path, m);
         }
         let e = byPath.get(l.path);
         if (!e) {
@@ -97,6 +103,10 @@ export function buildInstructionLoadAnalytics(projects: Iterable<ProjectRecord>)
         // A path loaded as both initial and nested is reported under its most specific scope.
         if (l.scope === "nested") e.row.scope = "nested";
       }
+      for (const m of mainByPath.values()) {
+        tokSum += m.max; reSum += m.sum - m.max;
+        if (m.kind === "CLAUDE.md") { mdSum += m.max; mdReSum += m.sum - m.max; }
+      }
     }
 
     totals.sessionsWithLoads += sessionsWithLoads;
@@ -114,6 +124,8 @@ export function buildInstructionLoadAnalytics(projects: Iterable<ProjectRecord>)
       totalSessions: project.sessions.length, sessionsWithLoads, files,
       avgSessionTokens: sessionsWithLoads ? Math.round(tokSum / sessionsWithLoads) : 0,
       avgSessionClaudeMdTokens, estimatedTokens,
+      avgSessionReinjectedTokens: sessionsWithLoads ? Math.round(reSum / sessionsWithLoads) : 0,
+      avgSessionClaudeMdReinjectedTokens: sessionsWithLoads ? Math.round(mdReSum / sessionsWithLoads) : 0,
       deltaTokens: delta,
       deltaPct: delta !== null && estimatedTokens > 0 ? (delta / estimatedTokens) * 100 : null,
       hasLogs: sessionsWithLoads > 0,

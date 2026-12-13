@@ -857,7 +857,8 @@ export function registerTools(server: McpServer): void {
         }
         const d = p.deltaTokens ?? 0;
         instrLines.push(
-          `  ${p.projectName.padEnd(28)} actual ${fmtTokens(p.avgSessionTokens)} tok/session (CLAUDE.md ${fmtTokens(p.avgSessionClaudeMdTokens)}) vs disk estimate ${fmtTokens(p.estimatedTokens)}  Δ ${d >= 0 ? "+" : "-"}${fmtTokens(Math.abs(d))}${p.deltaPct !== null ? ` (${p.deltaPct >= 0 ? "+" : ""}${p.deltaPct.toFixed(0)}%)` : ""}`);
+          `  ${p.projectName.padEnd(28)} actual ${fmtTokens(p.avgSessionTokens)} tok/session (CLAUDE.md ${fmtTokens(p.avgSessionClaudeMdTokens)}) vs disk estimate ${fmtTokens(p.estimatedTokens)}  Δ ${d >= 0 ? "+" : "-"}${fmtTokens(Math.abs(d))}${p.deltaPct !== null ? ` (${p.deltaPct >= 0 ? "+" : ""}${p.deltaPct.toFixed(0)}%)` : ""}` +
+          (p.avgSessionReinjectedTokens > 0 ? `  [+${fmtTokens(p.avgSessionReinjectedTokens)} re-injected on compaction/resume (CLAUDE.md ${fmtTokens(p.avgSessionClaudeMdReinjectedTokens)})]` : ""));
         for (const f of p.files.slice(0, 5)) {
           instrLines.push(`      ${f.basename} (${f.relDir}) ${f.scope}  ${f.sessions}/${p.totalSessions} sessions  avg ${fmtTokens(f.avgTokens)} tok  nested loads ${f.nestedLoads}`);
         }
@@ -1347,7 +1348,7 @@ export function registerTools(server: McpServer): void {
       if (a.sessionsInScope === 0) return { content: [{ type: "text", text: "No sessions found in scope." }] };
       const rows = a.artifacts.map((r) => {
         const acts = Object.entries(r.actions).map(([k, v]) => `${k}:${v}`).join(" ");
-        return `  ${(r.title ?? r.slug).slice(0, 40).padEnd(40)} ${String(r.versions).padStart(4)} ver  ${String(r.sessions).padStart(3)} sess  ${formatCost(r.cost).padStart(10)}  ${formatCost(r.costPerVersion)}/ver  [${acts}]`;
+        return `  ${(r.title ?? r.slug).slice(0, 40).padEnd(40)} ${String(r.versions).padStart(4)} ver  ${String(r.sessions).padStart(3)} sess  ${formatCost(r.cost).padStart(10)}  ${formatCost(r.costPerVersion)}/ver  [${acts}]${r.promptsTruncated ? "  *" : ""}`;
       });
       const text = [
         `Artifact Tracking${input.project ? ` (project: ${input.project})` : ""}${input.days ? ` (last ${input.days}d)` : ""}`,
@@ -1358,6 +1359,7 @@ export function registerTools(server: McpServer): void {
         ``,
         `Artifacts by producing-prompt cost (per-artifact costs overlap when a prompt touched several):`,
         ...(rows.length ? rows : ["  (none)"]),
+        ...(a.anyPromptsTruncated ? [``, `* prompt list hit the per-artifact cap: cost may be understated.`] : []),
       ].join("\n");
       return { content: [{ type: "text", text }] };
     }
@@ -1603,7 +1605,7 @@ export function registerTools(server: McpServer): void {
         return `  ${new Date(h.ts).toISOString().slice(0, 16).replace("T", " ")}  ${h.projectName}${h.sessionId ? `  session ${h.sessionId}` : ""}${cost}\n    ${text}`;
       });
       const text = [
-        `Prompt history: ${r.total} match${r.total === 1 ? "" : "es"}, showing ${r.hits.length} (${linked} linked to a session)`,
+        `Prompt history: ${r.total} match${r.total === 1 ? "" : "es"}, showing ${r.hits.length} (${linked} linked to a session)${r.truncated ? " [regex scan hit the time budget: partial results]" : ""}`,
         ``,
         ...rows,
       ].join("\n");

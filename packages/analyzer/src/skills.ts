@@ -1,4 +1,5 @@
 import { CHARS_PER_TOKEN } from "./claude-md.js";
+import { filterSessions, promptCostsBySession } from "./prompt-cost.js";
 import { getModelPricing } from "./cost.js";
 import { skillPlugin } from "./parser.js";
 import type { SessionRecord } from "./types.js";
@@ -72,12 +73,7 @@ export function buildSkillAnalytics(
   sessions: Iterable<SessionRecord>,
   opts: { days?: number; project?: string } = {},
 ): SkillAnalytics {
-  let cutoff: string | null = null;
-  if (opts.days && opts.days > 0) cutoff = new Date(Date.now() - opts.days * 86400_000).toISOString().slice(0, 10);
-  const proj = opts.project?.toLowerCase();
-  const list = [...sessions].filter((s) =>
-    (!cutoff || s.lastTimestamp.slice(0, 10) >= cutoff) &&
-    (!proj || s.projectKey.toLowerCase().includes(proj) || s.projectName.toLowerCase().includes(proj)));
+  const list = filterSessions(sessions, opts);
 
   interface Agg { invocations: number; tool: number; sessions: Set<string>; prompts: Map<string, number>; }
   const bySkill = new Map<string, Agg>();
@@ -86,12 +82,9 @@ export function buildSkillAnalytics(
   let lSessions = 0, lTokens = 0, lSkills = 0, lEvents = 0, lTotalTokens = 0, lCost = 0;
 
   for (const s of list) {
-    const promptCost = new Map<string, number>();
+    const promptCost = promptCostsBySession(s);
     const modelTurns = new Map<string, number>();
-    for (const t of s.turns) {
-      if (t.promptId) promptCost.set(t.promptId, (promptCost.get(t.promptId) ?? 0) + t.cost.totalCost);
-      modelTurns.set(t.model, (modelTurns.get(t.model) ?? 0) + 1);
-    }
+    for (const t of s.turns) modelTurns.set(t.model, (modelTurns.get(t.model) ?? 0) + 1);
     const sk = s.meta.skills;
     if (sk) {
       const toolSkills = new Set(sk.invocations.filter((i) => i.source === "tool").map((i) => i.skill));

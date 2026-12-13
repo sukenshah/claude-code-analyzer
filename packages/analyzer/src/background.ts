@@ -1,6 +1,7 @@
-import { existsSync, readdirSync, readFileSync, statSync } from "fs";
+import { closeSync, existsSync, openSync, readdirSync, readFileSync, readSync, statSync } from "fs";
 import { join } from "path";
 import { homedir } from "os";
+import { filterSessions, promptCostsBySession } from "./prompt-cost.js";
 import type { BackgroundTaskMeta, CronTaskMeta, ScheduledFireMeta, SessionRecord } from "./types.js";
 
 export const MAX_BACKGROUND_TASKS = 500;
@@ -73,7 +74,6 @@ export function mergeCronTasks(a?: CronTaskMeta[], b?: CronTaskMeta[]): CronTask
 }
 
 export function recordScheduledFire(fires: ScheduledFireMeta[], rec: Record<string, unknown>, ts: string): void {
-  if (fires.length >= MAX_SCHEDULED_FIRES) return;
   const f: ScheduledFireMeta = { ts };
   const schedule = str(rec.cron) ?? str(rec.schedule) ?? str(rec.cronExpression);
   const taskId = str(rec.taskId) ?? str(rec.jobId) ?? str(rec.id);
@@ -82,6 +82,8 @@ export function recordScheduledFire(fires: ScheduledFireMeta[], rec: Record<stri
   if (taskId) f.taskId = taskId;
   if (promptId) f.promptId = promptId;
   fires.push(f);
+  // Bounded: drop the oldest so `lastFire` keeps advancing (exact totals live in SessionMeta.scheduledFireCount).
+  if (fires.length > MAX_SCHEDULED_FIRES) fires.shift();
 }
 
 export function mergeBackgroundTasks(a?: BackgroundTaskMeta[], b?: BackgroundTaskMeta[]): BackgroundTaskMeta[] {
@@ -104,7 +106,7 @@ export function mergeBackgroundTasks(a?: BackgroundTaskMeta[], b?: BackgroundTas
 }
 
 export function mergeScheduledFires(a?: ScheduledFireMeta[], b?: ScheduledFireMeta[]): ScheduledFireMeta[] {
-  return [...(a ?? []), ...(b ?? [])].sort((x, y) => x.ts.localeCompare(y.ts)).slice(0, MAX_SCHEDULED_FIRES);
+  return [...(a ?? []), ...(b ?? [])].sort((x, y) => x.ts.localeCompare(y.ts)).slice(-MAX_SCHEDULED_FIRES);
 }
 
 // ── ~/.claude/jobs ───────────────────────────────────────────────────────────
@@ -129,6 +131,38 @@ export function resolveJobsDir(): string {
   return process.env.CLAUDE_JOBS_DIR || join(homedir(), ".claude", "jobs");
 }
 
+interface TimelineSummary { key: string; entries: number; lastAt?: string }
+const timelineCache = new Map<string, TimelineSummary>();
+
+/** Counts non-empty lines and the last string `at` in a JSONL file, reading in chunks; cached by path + mtime + size. */
+function summariseTimeline(path: string): { entries: number; lastAt?: string } {
+  let st;
+  try { st = statSync(path); } catch { return { entries: 0 }; }
+  const key = `${st.mtimeMs}:${st.size}`;
+  const hit = timelineCache.get(path);
+  if (hit && hit.key === key) return hit;
+  let entries = 0, lastAt: string | undefined;
+  const onLine = (line: string) => {
+    if (!line.trim()) return;
+    entries++;
+    try { const at = (JSON.parse(line) as { at?: unknown }).at; if (typeof at === "string") lastAt = at; } catch { /* skip */ }
+  };
+  const fd = openSync(path, "r");
+  try {
+    const buf = Buffer.alloc(65536);
+    let carry = "", n: number;
+    while ((n = readSync(fd, buf, 0, buf.length, null)) > 0) {
+      const parts = (carry + buf.toString("utf8", 0, n)).split("\n");
+      carry = parts.pop() ?? "";
+      for (const p of parts) onLine(p);
+    }
+    onLine(carry);
+  } finally { closeSync(fd); }
+  const res = { key, entries, lastAt };
+  timelineCache.set(path, res);
+  return res;
+}
+
 /** Lists `<jobs>/<id>/state.json` entries (names, states and times only; intent/detail text is never read into output). */
 export function readScheduledJobs(dir = resolveJobsDir()): ScheduledJob[] {
   if (!existsSync(dir)) return [];
@@ -141,15 +175,8 @@ export function readScheduledJobs(dir = resolveJobsDir()): ScheduledJob[] {
     let s: Record<string, unknown>;
     try { s = JSON.parse(readFileSync(stateFile, "utf8")) as Record<string, unknown>; } catch { continue; }
     if (!s || typeof s !== "object") continue;
-    let entries = 0, lastAt: string | undefined;
     const tl = join(jobDir, "timeline.jsonl");
-    if (existsSync(tl)) {
-      for (const line of readFileSync(tl, "utf8").split("\n")) {
-        if (!line.trim()) continue;
-        entries++;
-        try { const at = (JSON.parse(line) as { at?: unknown }).at; if (typeof at === "string") lastAt = at; } catch { /* skip */ }
-      }
-    }
+    const { entries, lastAt } = existsSync(tl) ? summariseTimeline(tl) : { entries: 0, lastAt: undefined };
     const state = str(s.state);
     const disabled = s.enabled === false || state === "disabled" || state === "paused";
     out.push({
@@ -211,7 +238,7 @@ export interface JobRollupRow {
   lastRun?: string;
   fires: number;
   lastFire?: string;
-  // Cost of prompts identified via fire promptIds, plus the job's own session when it is in scope.
+  // The job's own session cost when it is in scope, else the cost of prompts identified via fire promptIds.
   cost: number;
   inJobsDir: boolean;
 }
@@ -240,12 +267,7 @@ export function buildBackgroundAnalytics(
   sessions: Iterable<SessionRecord>,
   opts: { days?: number; project?: string; limit?: number; jobs?: ScheduledJob[] } = {},
 ): BackgroundAnalytics {
-  let cutoff: string | null = null;
-  if (opts.days && opts.days > 0) cutoff = new Date(Date.now() - opts.days * 86400_000).toISOString().slice(0, 10);
-  const proj = opts.project?.toLowerCase();
-  const list = [...sessions].filter((s) =>
-    (!cutoff || s.lastTimestamp.slice(0, 10) >= cutoff) &&
-    (!proj || s.projectKey.toLowerCase().includes(proj) || s.projectName.toLowerCase().includes(proj)));
+  const list = filterSessions(sessions, opts);
   const jobs = opts.jobs ?? readScheduledJobs();
 
   const byStatus: Record<string, number> = {};
@@ -261,12 +283,8 @@ export function buildBackgroundAnalytics(
 
   for (const s of list) {
     // Prompt cost (all turns incl. subagents, each prompt once) and origin, resolved across main + subagent turns.
-    const promptCost = new Map<string, number>(), promptOrigin = new Map<string, string>();
-    for (const t of s.turns) {
-      if (!t.promptId) continue;
-      promptCost.set(t.promptId, (promptCost.get(t.promptId) ?? 0) + t.cost.totalCost);
-      if (t.promptOrigin && !promptOrigin.has(t.promptId)) promptOrigin.set(t.promptId, t.promptOrigin);
-    }
+    const promptCost = promptCostsBySession(s), promptOrigin = new Map<string, string>();
+    for (const t of s.turns) if (t.promptId && t.promptOrigin && !promptOrigin.has(t.promptId)) promptOrigin.set(t.promptId, t.promptOrigin);
     for (const [pid, cost] of promptCost) {
       const o = promptOrigin.get(pid);
       if (o === "task_notification") { notifPrompts++; notifCost += cost; }
@@ -289,8 +307,9 @@ export function buildBackgroundAnalytics(
         startTs: t.startTs, endTs: t.endTs, durationMs: t.durationMs, description: t.description });
     }
 
-    for (const f of s.meta.scheduledFires ?? []) {
-      totalFires++;
+    const fireList = s.meta.scheduledFires ?? [];
+    totalFires += s.meta.scheduledFireCount ?? fireList.length;
+    for (const f of fireList) {
       const key = f.taskId ?? f.schedule ?? "unknown";
       const a = fireAgg.get(key) ?? { key, schedule: f.schedule, fires: 0, cost: 0 };
       a.fires++;
@@ -307,7 +326,7 @@ export function buildBackgroundAnalytics(
     const sess = j.sessionId ? list.find((s) => s.sessionId === j.sessionId) : undefined;
     rollup.set(j.id, {
       key: j.id, name: j.name, schedule: j.schedule, state: j.state, enabled: j.enabled, lastRun: j.lastRun,
-      fires: f?.fires ?? 0, lastFire: f?.lastFire, cost: (f?.cost ?? 0) + (sess?.totalCost ?? 0), inJobsDir: true,
+      fires: f?.fires ?? 0, lastFire: f?.lastFire, cost: sess ? sess.totalCost : (f?.cost ?? 0), inJobsDir: true,
     });
   }
   for (const key of new Set([...fireAgg.keys(), ...cronDefs.keys()])) {

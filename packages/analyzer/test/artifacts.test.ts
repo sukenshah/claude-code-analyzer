@@ -132,3 +132,16 @@ describe("buildArtifactAnalytics", () => {
     expect(buildArtifactAnalytics([], {}).totalArtifacts).toBe(0);
   });
 });
+
+describe("foldArtifact prompt cap", () => {
+  test("sets promptsTruncated when prompt ids exceed the cap", async () => {
+    const { foldArtifact, MAX_ARTIFACT_PROMPTS } = await import("../src/parser.js");
+    const mk = (ids: string[]) => ({ slug: SLUG, firstTs: "a", lastTs: "b", versions: 1, actions: { publish: 1 }, promptIds: ids });
+    const a = mk(Array.from({ length: MAX_ARTIFACT_PROMPTS }, (_, i) => `p${i}`));
+    foldArtifact(a, mk(["p0"]));
+    expect(a.promptsTruncated).toBeUndefined();
+    foldArtifact(a, mk(["extra"]));
+    expect(a.promptsTruncated).toBe(true);
+    expect(a.promptIds.length).toBe(MAX_ARTIFACT_PROMPTS);
+  });
+});

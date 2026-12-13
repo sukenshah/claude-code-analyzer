@@ -24,6 +24,9 @@ export function InstructionLoadsTable({ data }: { data: ProjectInstructionLoads 
           <> ({d >= 0 ? "+" : "-"}{fmtTokens(Math.abs(d))}{data.deltaPct !== null ? `, ${data.deltaPct >= 0 ? "+" : ""}${data.deltaPct.toFixed(0)}%` : ""})</>
         )}
         . Tokens are estimated from the injected character count.
+        {data.avgSessionReinjectedTokens > 0 && (
+          <> Reloads on compaction/resume add a further <strong>{fmtTokens(data.avgSessionReinjectedTokens)}</strong> tokens/session (CLAUDE.md {fmtTokens(data.avgSessionClaudeMdReinjectedTokens)}), not counted above.</>
+        )}
       </p>
       <table className="table" style={{ marginTop: 12 }}>
         <thead>

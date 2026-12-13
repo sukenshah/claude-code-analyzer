@@ -98,6 +98,7 @@ export function mergeMeta(a: SessionMeta, b: SessionMeta): SessionMeta {
     artifacts: mergeArtifactLists(a.artifacts, b.artifacts),
     backgroundTasks: mergeBackgroundTasks(a.backgroundTasks, b.backgroundTasks),
     scheduledFires: mergeScheduledFires(a.scheduledFires, b.scheduledFires),
+    scheduledFireCount: (a.scheduledFireCount ?? a.scheduledFires?.length ?? 0) + (b.scheduledFireCount ?? b.scheduledFires?.length ?? 0),
     cronTasks: mergeCronTasks(a.cronTasks, b.cronTasks),
     thinkingDrops: [...(a.thinkingDrops ?? []), ...(b.thinkingDrops ?? [])].sort((x, y) => x.timestamp.localeCompare(y.timestamp)),
   };

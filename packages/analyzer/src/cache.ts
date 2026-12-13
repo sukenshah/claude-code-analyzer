@@ -18,7 +18,12 @@ const DB_PATH = join(DB_DIR, "cache.db");
 // v2: message.id dedup, new pricing table, new turn/meta fields.
 // v8: reportedCost.windows (per-segment coverage, so a crashed process's tail is not drift).
 // v9: timeline (recaps, titles, prompts, compactions) in session meta.
-const SCHEMA_VERSION = 13;
+// v10: skills (invocations, listing overhead) in session meta.
+// v11: instructionLoads (CLAUDE.md / nested memory injections) in session meta.
+// v12: artifacts (publish/edit tracking, prompt ids) in session meta.
+// v13: backgroundTasks, scheduledFires, cronTasks in session meta.
+// v14: scheduledFireCount (exact, fires list keeps newest 500) and ArtifactMeta.promptsTruncated.
+const SCHEMA_VERSION = 14;
 
 let db: Database.Database | null = null;
 
@@ -261,6 +266,7 @@ export function loadCachedMeta(filePath: string): SessionMeta {
     parsed.artifacts = parsed.artifacts ?? [];
     parsed.backgroundTasks = parsed.backgroundTasks ?? [];
     parsed.scheduledFires = parsed.scheduledFires ?? [];
+    parsed.scheduledFireCount = parsed.scheduledFireCount ?? parsed.scheduledFires.length;
     parsed.cronTasks = parsed.cronTasks ?? [];
     // Pre-v7 meta had a flat latency object; drop it rather than misattribute it.
     parsed.latency = parsed.latency?.main && parsed.latency?.subagent ? parsed.latency : emptyLatency();

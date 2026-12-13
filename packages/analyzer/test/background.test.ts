@@ -4,8 +4,8 @@ import { tmpdir } from "os";
 import { join } from "path";
 import { parseFile } from "../src/parser.js";
 import { mergeMeta } from "../src/aggregator.js";
-import { buildBackgroundAnalytics, readScheduledJobs, resolveJobsDir, mergeBackgroundTasks } from "../src/background.js";
-import type { ScanEntry, SessionRecord, TurnRecord } from "../src/types.js";
+import { buildBackgroundAnalytics, readScheduledJobs, resolveJobsDir, mergeBackgroundTasks, recordScheduledFire, mergeScheduledFires, MAX_SCHEDULED_FIRES } from "../src/background.js";
+import type { ScanEntry, SessionRecord, TurnRecord, ScheduledFireMeta } from "../src/types.js";
 
 let dir: string;
 beforeAll(() => { dir = mkdtempSync(join(tmpdir(), "bg-test-")); });
@@ -140,7 +140,7 @@ describe("buildBackgroundAnalytics", () => {
     expect(r.scheduledPrompts).toMatchObject({ prompts: 1, cost: 2 });
     expect(r.totalFires).toBe(2);
     const j = r.jobs.find((x) => x.key === "j1")!;
-    expect(j).toMatchObject({ fires: 1, cost: 6, inJobsDir: true });
+    expect(j).toMatchObject({ fires: 1, cost: 4, inJobsDir: true });
     expect(r.jobs.find((x) => x.key === "ghost")).toMatchObject({ fires: 1, inJobsDir: false, schedule: "0 * * * *", recurring: false });
     expect(r.jobs.find((x) => x.key === "idle")).toMatchObject({ fires: 0, schedule: "1 1 * * *" });
   });
@@ -148,5 +148,17 @@ describe("buildBackgroundAnalytics", () => {
   test("empty input", () => {
     const r = buildBackgroundAnalytics([], { jobs: [] });
     expect(r).toMatchObject({ totalTasks: 0, successRate: null, totalFires: 0, jobs: [], tasks: [] });
+  });
+});
+
+describe("scheduled fire cap", () => {
+  test("keeps the newest fires so lastFire advances; merge keeps newest", () => {
+    const fires: ScheduledFireMeta[] = [];
+    for (let i = 0; i < MAX_SCHEDULED_FIRES + 10; i++) recordScheduledFire(fires, { taskId: "t" }, `2026-01-01T00:${String(Math.floor(i / 60)).padStart(2, "0")}:${String(i % 60).padStart(2, "0")}.000Z`);
+    expect(fires.length).toBe(MAX_SCHEDULED_FIRES);
+    expect(fires[fires.length - 1].ts).toBe("2026-01-01T00:08:29.000Z");
+    const merged = mergeScheduledFires(fires, [{ ts: "2026-02-01T00:00:00.000Z" }]);
+    expect(merged.length).toBe(MAX_SCHEDULED_FIRES);
+    expect(merged[merged.length - 1].ts).toBe("2026-02-01T00:00:00.000Z");
   });
 });

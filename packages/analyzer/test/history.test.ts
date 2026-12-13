@@ -92,3 +92,21 @@ describe("history", () => {
     expect(by("write docs").sessionId).toBeUndefined();
   });
 });
+
+describe("regex guards", () => {
+  const entries = [{ ts: 1, project: "/p", projectKey: "-p", text: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa!" }];
+  test("rejects nested quantifiers and over-long patterns", () => {
+    expect(searchPrompts("(a+)+$", { regex: true }, entries).error).toMatch(/nested quantifiers/);
+    expect(searchPrompts("(.*)*x", { regex: true }, entries).error).toBeTruthy();
+    expect(searchPrompts("a".repeat(201), { regex: true }, entries).error).toMatch(/too long/);
+    expect(searchPrompts("a+", { regex: true }, entries).total).toBe(1);
+  });
+  test("literal mode is not subject to regex guards", () => {
+    expect(searchPrompts("(a+)+$", {}, entries).error).toBeUndefined();
+  });
+  test("time budget returns partial results with truncated flag", () => {
+    const r = searchPrompts("a", { regex: true, budgetMs: -1 }, entries);
+    expect(r.truncated).toBe(true);
+    expect(r.hits).toEqual([]);
+  });
+});

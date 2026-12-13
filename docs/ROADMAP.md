@@ -152,6 +152,11 @@ chosen direction. Starts after Phase 3, or earlier if you want new pages built i
 | F.4 | Latency shares: keep subagent time and overlapping/parallel tool time out of main-thread wall-time shares; skip sessions without turn_duration | done | Phase 1 review — fixed: latency split main/subagent, tool exec wall-clock union of overlapping intervals, shares only over sessions with turn_duration; schema 7. Real data: main shares thinking 2.6%, streaming 2.5%, tool exec 12.2% (was 59%); subagent tool time 65h wall shown separately |
 | F.5 | Reconciliation: per-segment coverage windows so crash gaps count as unreported tail, not drift (schema bump) | done | Phase 1 review — fixed: `ReportedCost.windows` per segment [startTime, coveredThrough], turn reported if inside any window; schema 8. Real data unchanged (+8.71%): no turns in crash gaps. Remaining drift concentrated in 00ace3a8 segment A (+18.9%), Fable +59% there → see F.1 |
 | F.6 | Move session-page reconciliation math into the analyzer (`reconcileSession`) so all views agree | done | Phase 1 review — fixed: `reconcileSession` exported from analyzer, returned by session API, SessionPage renders it |
+| F.7 | Instruction loads: per-session actual tokens double-count CLAUDE.md reloaded on compaction/resume — take max per path, report re-injections separately | done | Phase 2 review (bug) — fixed |
+| F.8 | `/api/*` reachable cross-site (no Origin / Sec-Fetch-Site check); `/api/history?regex=1` ReDoS can hang the app — add middleware + regex guard | done | Phase 2 review (risk) — fixed |
+| F.9 | Background: fire cap keeps oldest 500 (freezes `lastFire`), job cost `fire + session` would double-count — keep newest + exact count, pick one cost | done | Phase 2 review (risk) — fixed |
+| F.10 | history.jsonl and jobs timelines re-read in full per request — cache by mtime+size | done | Phase 2 review (perf) — fixed |
+| F.11 | Extract shared `promptCostsBySession` / `filterSessions` (4× / 3× copies), reuse `foldArtifact`; flag artifact prompt-cap truncation; cache.ts schema notes v10–v13 | done | Phase 2 review (cleanup) — fixed |
 
 ---
 

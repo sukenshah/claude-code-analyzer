@@ -312,6 +312,7 @@ export function ContextLimitReport() {
                 <th>Sessions logged</th>
                 <th>Actual / session</th>
                 <th>Actual CLAUDE.md</th>
+                <th>Re-injected</th>
                 <th>Disk estimate</th>
                 <th>Delta</th>
               </tr>
@@ -325,6 +326,7 @@ export function ContextLimitReport() {
                   <td>{p.sessionsWithLoads}/{p.totalSessions}</td>
                   <td>{fmtTokens(p.avgSessionTokens)}</td>
                   <td>{fmtTokens(p.avgSessionClaudeMdTokens)}</td>
+                  <td>{p.avgSessionReinjectedTokens > 0 ? fmtTokens(p.avgSessionReinjectedTokens) : <span className="model-token-sub">—</span>}</td>
                   <td>{p.estimatedTokens > 0 ? fmtTokens(p.estimatedTokens) : <span className="model-token-sub">—</span>}</td>
                   <td>
                     {p.deltaTokens === null ? "—" : `${p.deltaTokens >= 0 ? "+" : "-"}${fmtTokens(Math.abs(p.deltaTokens))}`}
