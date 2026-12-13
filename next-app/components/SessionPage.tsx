@@ -126,6 +126,17 @@ export function SessionPage() {
     return [...by.entries()].map(([mode, r]) => ({ mode, ...r })).sort((a, b) => b.cost - a.cost);
   }, [session]);
 
+  const churnRows = useMemo(() => {
+    if (!session) return [];
+    const byPrompt = new Map<string, number>();
+    for (const t of session.turns) if (t.promptId) byPrompt.set(t.promptId, (byPrompt.get(t.promptId) ?? 0) + t.cost.totalCost);
+    return (session.meta.fileChurn ?? []).filter((e) => e.edits > 0).slice(0, 15).map((e) => ({
+      path: e.path, edits: e.edits, prompts: e.prompts.length, snapshots: e.snapshots, reverts: e.reverts,
+      cost: e.prompts.reduce((a, p) => a + (byPrompt.get(p) ?? 0), 0),
+      thrash: e.reverts > 0 || (e.edits >= 5 && e.prompts.length >= 3),
+    }));
+  }, [session]);
+
   if (error) return <div className="error">{error}</div>;
   if (!session) return <div className="loading">Loading...</div>;
 
@@ -330,6 +341,27 @@ export function SessionPage() {
           )}
         </div>
       </section>
+
+      {churnRows.length > 0 && (
+        <section className="card">
+          <h2>Most-edited files</h2>
+          <p className="section-desc">
+            Successful edit calls per file, backup versions from file-history snapshots, and exact reverts (an edit undoing an earlier one).
+            Cost is the whole prompts that edited the file, so rows overlap. Thrash = a revert, or 5+ edits over 3+ prompts.
+          </p>
+          <table className="table">
+            <thead><tr><th>File</th><th>Edits</th><th>Prompts</th><th>Snapshots</th><th>Reverts</th><th>Prompt cost</th></tr></thead>
+            <tbody>
+              {churnRows.map((r) => (
+                <tr key={r.path}>
+                  <td className="mono" title={r.path}>{r.path.length > 70 ? "…" + r.path.slice(-69) : r.path}{r.thrash && <> <span className="badge">thrash</span></>}</td>
+                  <td>{r.edits}</td><td>{r.prompts}</td><td>{r.snapshots}</td><td>{r.reverts}</td><td>{fmtCost(r.cost)}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </section>
+      )}
 
       {(session.meta.artifacts?.length ?? 0) > 0 && (
         <section className="card">

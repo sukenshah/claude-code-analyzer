@@ -207,10 +207,10 @@ describe("cutoffDate", () => {
 // ─── Tool registration ────────────────────────────────────────────────────────
 
 describe("registerTools", () => {
-  test("registers exactly 21 tools", () => {
+  test("registers exactly 23 tools", () => {
     const server = new MockServer();
     registerTools(server as unknown as McpServer);
-    expect(server.registered().length).toBe(21);
+    expect(server.registered().length).toBe(23);
   });
 
   test("registers expected tool names, no forecast tool", () => {
@@ -234,6 +234,8 @@ describe("registerTools", () => {
     expect(names).toContain("get_subagent_analytics");
     expect(names).toContain("get_memory_overview");
     expect(names).toContain("get_long_term_history");
+    expect(names).toContain("get_code_churn");
+    expect(names).toContain("get_api_request_stats");
     expect(names).toContain("get_skill_analytics");
     expect(names).toContain("get_artifact_analytics");
     expect(names).toContain("get_background_tasks");

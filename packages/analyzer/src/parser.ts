@@ -1,10 +1,13 @@
 import { createReadStream } from "fs";
+import { createHash } from "crypto";
 import { createInterface } from "readline";
 import { calculateCost, estimateCacheMissCost } from "./cost.js";
 import { addReportedCost } from "./reconcile.js";
 import { CHARS_PER_TOKEN } from "./claude-md.js";
 import { recordTaskStatus, recordScheduledFire, recordCronCarry } from "./background.js";
-import type { PermissionModeChange, CronTaskMeta, BackgroundTaskMeta, ScheduledFireMeta, ArtifactMeta, TurnRecord, ScanEntry, SessionMeta, LatencyMeta, LatencyPart, CompactEvent, ReportedCost, TimelineEvent, SkillInvocation, SkillMeta, InstructionLoad } from "./types.js";
+import { EDIT_TOOLS, MAX_CHURN_PROMPTS, MAX_EDIT_HISTORY, relPath, emptyChurn, capChurn } from "./churn.js";
+import { emptyApiRequests, bump, modelDiffers } from "./api-requests.js";
+import type { FileChurnEntry, PermissionModeChange, CronTaskMeta, BackgroundTaskMeta, ScheduledFireMeta, ArtifactMeta, TurnRecord, ScanEntry, SessionMeta, LatencyMeta, LatencyPart, CompactEvent, ReportedCost, TimelineEvent, SkillInvocation, SkillMeta, InstructionLoad } from "./types.js";
 
 interface RawUsage {
   input_tokens?: number;
@@ -245,6 +248,8 @@ export function emptyMeta(): SessionMeta {
     scheduledFires: [],
     scheduledFireCount: 0,
     cronTasks: [],
+    fileChurn: [],
+    apiRequests: emptyApiRequests(),
   };
 }
 
@@ -348,6 +353,7 @@ export async function parseFile(entry: ScanEntry): Promise<{ turns: TurnRecord[]
     });
   };
   let lastPromptId: string | null = null;
+  let curCwd: string | undefined;
   const originByPrompt = new Map<string, string>();
   const toolUseByMsg = new Map<string, number>();
   // cost-state is cumulative within one process; keep the latest record per startTime.
@@ -358,6 +364,19 @@ export async function parseFile(entry: ScanEntry): Promise<{ turns: TurnRecord[]
   let promptEvents = 0, otherEvents = 0;
   const lastTitle: Record<string, string> = {};
   const pushOther = (ev: TimelineEvent) => { if (otherEvents++ < TIMELINE_MAX_OTHER) timeline.push(ev); };
+
+  // File churn: committed on a successful tool_result so failed edits do not count. Only hashes of edit text are kept.
+  const hash = (v: unknown) => createHash("sha1").update(typeof v === "string" ? v : "").digest("hex").slice(0, 12);
+  const churn = new Map<string, FileChurnEntry>();
+  const churnHist = new Map<string, { pairs: Array<[string, string]>; writes: string[] }>();
+  const snapVersions = new Map<string, Set<number>>();
+  const pendingEdits = new Map<string, { path: string; pairs: Array<[string, string]>; write?: string; promptId: string | null }>();
+  const churnOf = (p: string) => { let e = churn.get(p); if (!e) { e = emptyChurn(p); churn.set(p, e); } return e; };
+  // API requests: the next new response in this file is compared with the model the latest request asked for.
+  const apiReq = meta.apiRequests!;
+  const shapeInfo = new Map<string, { tools: number; toolChars: number; sysChars: number }>();
+  const seenShapes = new Set<string>();
+  let pendingReqModel: string | null = null;
 
   const rl = createInterface({
     input: createReadStream(entry.filePath, { encoding: "utf-8" }),
@@ -370,6 +389,63 @@ export async function parseFile(entry: ScanEntry): Promise<{ turns: TurnRecord[]
     try {
       parsed = JSON.parse(line) as RawLine;
     } catch {
+      continue;
+    }
+
+    if (typeof parsed.cwd === "string" && parsed.cwd) curCwd = parsed.cwd;
+    if (parsed.type === "file-history-snapshot") {
+      const tfb = (parsed as unknown as { snapshot?: { trackedFileBackups?: Record<string, { backupFileName?: unknown; version?: unknown }> } }).snapshot?.trackedFileBackups;
+      if (tfb && typeof tfb === "object") {
+        for (const [p, b] of Object.entries(tfb)) {
+          if (!b || typeof b.backupFileName !== "string" || typeof b.version !== "number") continue;
+          const key = relPath(p, curCwd);
+          let set = snapVersions.get(key);
+          if (!set) { if (snapVersions.size >= 5000) continue; set = new Set(); snapVersions.set(key, set); }
+          set.add(b.version);
+        }
+      }
+      continue;
+    }
+    if (parsed.type === "api-request-shape") {
+      const r = parsed as unknown as { shapeHash?: unknown; shape?: { system?: Array<{ text?: unknown }>; tools?: Array<{ description?: unknown; input_schema?: unknown }> } };
+      if (typeof r.shapeHash === "string" && r.shape) {
+        const tools = Array.isArray(r.shape.tools) ? r.shape.tools : [];
+        const sys = Array.isArray(r.shape.system) ? r.shape.system : [];
+        shapeInfo.set(r.shapeHash, {
+          tools: tools.length,
+          toolChars: tools.reduce((a, t) => a + (typeof t?.description === "string" ? t.description.length : 0) + (t?.input_schema ? JSON.stringify(t.input_schema).length : 0), 0),
+          sysChars: sys.reduce((a, b) => a + (typeof b?.text === "string" ? b.text.length : 0), 0),
+        });
+      }
+      continue;
+    }
+    if (parsed.type === "api-request-route") {
+      const r = parsed as unknown as { provider?: unknown; credential?: unknown };
+      apiReq.routeCount++;
+      bump(apiReq.routes, `${typeof r.provider === "string" ? r.provider : "unknown"}/${typeof r.credential === "string" ? r.credential : "unknown"}`);
+      continue;
+    }
+    if (parsed.type === "api-request") {
+      const r = parsed as unknown as { querySource?: unknown; shapeHash?: unknown; params?: { model?: unknown; betas?: unknown; max_tokens?: unknown; thinking?: { type?: unknown }; context_management?: { edits?: unknown }; output_config?: { effort?: unknown } } };
+      const pr = r.params ?? {};
+      apiReq.count++;
+      const model = typeof pr.model === "string" ? pr.model : "unknown";
+      bump(apiReq.byModel, model);
+      pendingReqModel = typeof pr.model === "string" ? pr.model : null;
+      bump(apiReq.byQuerySource, typeof r.querySource === "string" ? r.querySource : "unknown");
+      if (typeof pr.output_config?.effort === "string") bump(apiReq.byEffort, pr.output_config.effort);
+      if (typeof pr.thinking?.type === "string") bump(apiReq.byThinking, pr.thinking.type);
+      if (Array.isArray(pr.betas)) for (const b of pr.betas) if (typeof b === "string") bump(apiReq.byBeta, b);
+      if (Array.isArray(pr.context_management?.edits) && pr.context_management!.edits.length > 0) apiReq.withContextEdits++;
+      if (typeof pr.max_tokens === "number") { apiReq.maxTokensSum += pr.max_tokens; apiReq.maxTokensMax = Math.max(apiReq.maxTokensMax, pr.max_tokens); }
+      const sh = typeof r.shapeHash === "string" ? shapeInfo.get(r.shapeHash) : undefined;
+      if (sh) {
+        apiReq.shapedRequests++;
+        apiReq.toolCountSum += sh.tools; apiReq.toolCountMax = Math.max(apiReq.toolCountMax, sh.tools);
+        apiReq.toolCharsSum += sh.toolChars; apiReq.toolCharsMax = Math.max(apiReq.toolCharsMax, sh.toolChars);
+        apiReq.systemCharsSum += sh.sysChars; apiReq.systemCharsMax = Math.max(apiReq.systemCharsMax, sh.sysChars);
+        if (!seenShapes.has(r.shapeHash as string)) { seenShapes.add(r.shapeHash as string); apiReq.distinctShapes++; }
+      }
       continue;
     }
 
@@ -614,6 +690,28 @@ export async function parseFile(entry: ScanEntry): Promise<{ turns: TurnRecord[]
               if (slug) addArtifact(slug, p.action, parsed.timestamp ?? p.ts, p.promptId, { title: p.title, url: resUrl });
             }
           }
+          if (block.type === "tool_result" && block.tool_use_id && pendingEdits.has(block.tool_use_id)) {
+            const pe = pendingEdits.get(block.tool_use_id)!;
+            pendingEdits.delete(block.tool_use_id);
+            if (block.is_error !== true && (churn.has(pe.path) || churn.size < 5000)) {
+              const ce = churnOf(pe.path);
+              const hist = churnHist.get(pe.path) ?? { pairs: [], writes: [] };
+              churnHist.set(pe.path, hist);
+              ce.edits++;
+              if (pe.promptId && ce.prompts.length < MAX_CHURN_PROMPTS && !ce.prompts.includes(pe.promptId)) ce.prompts.push(pe.promptId);
+              let reverted = false;
+              for (const [o, n] of pe.pairs) {
+                if (hist.pairs.some(([po, pn]) => po === n && pn === o && o !== n)) reverted = true;
+                if (hist.pairs.length < MAX_EDIT_HISTORY) hist.pairs.push([o, n]);
+              }
+              if (pe.write !== undefined) {
+                // Restoring content from an earlier Write that is not simply the previous one.
+                if (hist.writes.slice(0, -1).includes(pe.write) && hist.writes[hist.writes.length - 1] !== pe.write) reverted = true;
+                if (hist.writes.length < MAX_EDIT_HISTORY) hist.writes.push(pe.write);
+              }
+              if (reverted) ce.reverts++;
+            }
+          }
           if (block.type === "tool_result" && block.is_error === true) {
             const name = (block.tool_use_id && toolNameById.get(block.tool_use_id)) || "unknown";
             meta.toolErrors[name] = (meta.toolErrors[name] ?? 0) + 1;
@@ -683,6 +781,19 @@ export async function parseFile(entry: ScanEntry): Promise<{ turns: TurnRecord[]
         const sk = block.input.skill.replace(/^\//, "");
         skills.invocations.push({ ts: parsed.timestamp ?? lastSeenTimestamp ?? "", skill: sk, plugin: skillPlugin(sk), promptId: lastPromptId, source: "tool" });
       }
+      if (block.id && EDIT_TOOLS[block.name]) {
+        const inp = (block as { input?: Record<string, unknown> }).input ?? {};
+        const rawPath = inp[EDIT_TOOLS[block.name]!];
+        if (typeof rawPath === "string" && rawPath) {
+          const pairs: Array<[string, string]> = [];
+          let write: string | undefined;
+          if (block.name === "Edit") pairs.push([hash(inp.old_string), hash(inp.new_string)]);
+          else if (block.name === "MultiEdit" && Array.isArray(inp.edits)) {
+            for (const e of inp.edits as Array<{ old_string?: unknown; new_string?: unknown }>) pairs.push([hash(e?.old_string), hash(e?.new_string)]);
+          } else if (block.name === "Write") write = hash(inp.content);
+          if (pendingEdits.size < 2000) pendingEdits.set(block.id, { path: relPath(rawPath, curCwd), pairs, write, promptId: lastPromptId });
+        }
+      }
       if (block.name.startsWith("mcp__")) {
         meta.mcpToolCalls[block.name] = (meta.mcpToolCalls[block.name] ?? 0) + 1;
       }
@@ -735,6 +846,12 @@ export async function parseFile(entry: ScanEntry): Promise<{ turns: TurnRecord[]
       continue;
     }
 
+    if (pendingReqModel) {
+      apiReq.compared++;
+      if (modelDiffers(pendingReqModel, model)) bump(apiReq.mismatches, `${pendingReqModel} -> ${model}`);
+      pendingReqModel = null;
+    }
+
     // Synthetic fallback includes agentId to prevent cross-file UUID collisions when the
     // UUID field is absent: main file and subagent files share the same sessionId but
     // each resets turns.length to 0, so without the agentId they'd generate identical keys.
@@ -783,6 +900,8 @@ export async function parseFile(entry: ScanEntry): Promise<{ turns: TurnRecord[]
   });
 
   for (const t of turns) if (t.messageId) t.toolUseCount = toolUseByMsg.get(t.messageId) ?? 0;
+  for (const [p, vs] of snapVersions) { if (churn.has(p) || churn.size < 5000) churnOf(p).snapshots = vs.size; }
+  meta.fileChurn = capChurn([...churn.values()]);
   meta.mcpTools = [...mcpToolSet];
   for (const e of artifactEntries) e.title = e.title ?? artifactTitles.get(e.slug);
   meta.artifacts = mergeArtifactLists(artifactEntries);

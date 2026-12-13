@@ -120,8 +120,8 @@ Show Claude Code's self-reported session cost next to our computed cost; flag dr
 | #   | Feature | Status | Data source |
 |-----|---------|--------|-------------|
 | 3.1 | Compaction quality (idle compaction, re-attached files) | done | `system/informational`, `attachment/compact_file_reference` |
-| 3.2 | Code churn / edit thrash | in progress | `file-history-snapshot/delta`, `~/.claude/file-history/` |
-| 3.3 | API request shape & routing | in progress | `api-request`, `api-request-shape`, `api-request-route` |
+| 3.2 | Code churn / edit thrash | done | `file-history-snapshot/delta`, `~/.claude/file-history/` |
+| 3.3 | API request shape & routing | done | `api-request`, `api-request-shape`, `api-request-route` |
 | 3.4 | Live sessions from session registry | done | `~/.claude/sessions/<pid>.json` |
 | 3.5 | Long-term history from stats cache | done | `~/.claude/stats-cache.json` |
 | 3.6 | Permission-mode timeline | done | `permission-mode`, `attachment/auto_mode`, `command_permissions` |
@@ -193,3 +193,9 @@ chosen direction. Starts after Phase 3, or earlier if you want new pages built i
 
 ### Log — 3.6 Permission-mode timeline
 - 2026-12-13: Shipped. `permissionTimeline` from `permission-mode` records (no timestamp → last seen) + `auto_mode` attachments; `command_permissions` counted only (no mode). `buildPermissionModeStats`, efficiency card, session row, MCP sections. Real data is 100% `auto` — transitions only exercised by unit tests.
+
+### Log — 3.2 Code churn / edit thrash
+- 2026-12-13: Shipped. `SessionMeta.fileChurn` from successful Edit/Write/MultiEdit/NotebookEdit results + `file-history-snapshot` versions (backup names hash the path, not content → reverts detected from inverse edit hashes instead); schema 16. MCP `get_code_churn`, efficiency card, session table. Real data: 331 edits over 264 files, 1 thrash file, 0 exact reverts.
+
+### Log — 3.3 API request shape & routing
+- 2026-12-13: Shipped. `SessionMeta.apiRequests` aggregates `api-request` params (model, effort, thinking, betas, max_tokens, context edits) + `api-request-shape` (tools, tool/system chars); `api-request-route` is only provider/credential. No id join to turns — mismatch check pairs each request with the next response. MCP `get_api_request_stats`, efficiency card. Real data: 16.9K requests, ~23 tools and ~55K chars of tool definitions per request, 0 model mismatches.

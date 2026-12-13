@@ -48,6 +48,7 @@ export interface SessionMeta {
   gitBranch: string | null;
   permissionMode: string | null;
   permissionTimeline?: PermissionModeChange[];
+  fileChurn?: FileChurnEntry[];
   version: string | null;
   mcpTools: string[];
   mcpToolCalls: Record<string, number>;
@@ -103,6 +104,8 @@ export interface CompactEvent {
   reattachedTokens?: number;
   reattachedRefs?: number;
 }
+
+export interface FileChurnEntry { path: string; edits: number; prompts: string[]; snapshots: number; reverts: number }
 
 export interface PermissionModeChange { ts: string; mode: string; source: string }
 

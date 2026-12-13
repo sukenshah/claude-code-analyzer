@@ -220,6 +220,51 @@ export interface SessionMeta {
   scheduledFireCount?: number;
   // Cron task definitions carried across resume (session_cron_carry attachments), deduped by id.
   cronTasks?: CronTaskMeta[];
+  // Per-file edit activity (Edit/Write/MultiEdit/NotebookEdit tool calls + file-history snapshot versions), top files by edits.
+  fileChurn?: FileChurnEntry[];
+  // Aggregates of api-request / api-request-shape / api-request-route records.
+  apiRequests?: ApiRequestMeta;
+}
+
+export interface FileChurnEntry {
+  // Project-relative when under the session cwd, else absolute.
+  path: string;
+  // Successful edit tool calls on this path.
+  edits: number;
+  // Distinct promptIds that edited it (capped).
+  prompts: string[];
+  // Distinct backed-up versions seen in file-history-snapshot records.
+  snapshots: number;
+  // Edits that exactly undo an earlier edit (old/new swapped) or Writes restoring earlier content (content hashes only).
+  reverts: number;
+}
+
+export interface ApiRequestMeta {
+  count: number;
+  // Model asked for in params.model.
+  byModel: Record<string, number>;
+  byQuerySource: Record<string, number>;
+  byEffort: Record<string, number>;
+  byThinking: Record<string, number>;
+  byBeta: Record<string, number>;
+  // `${provider}/${credential}` from api-request-route records.
+  routes: Record<string, number>;
+  routeCount: number;
+  withContextEdits: number;
+  maxTokensSum: number;
+  maxTokensMax: number;
+  // Shape-derived sizes (api-request-shape: system blocks + tool definitions), summed per request.
+  shapedRequests: number;
+  distinctShapes: number;
+  toolCountSum: number;
+  toolCountMax: number;
+  toolCharsSum: number;
+  toolCharsMax: number;
+  systemCharsSum: number;
+  systemCharsMax: number;
+  // Requests whose next response (same file) came from a different model than requested, keyed "requested -> actual".
+  mismatches: Record<string, number>;
+  compared: number;
 }
 
 export interface CronTaskMeta {

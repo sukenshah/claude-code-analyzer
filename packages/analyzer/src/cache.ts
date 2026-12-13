@@ -5,6 +5,7 @@ import { homedir } from "os";
 import type { TurnRecord, SessionMeta } from "./types.js";
 import { calculateCost } from "./cost.js";
 import { emptyMeta, emptyLatency, emptySkills } from "./parser.js";
+import { emptyApiRequests } from "./api-requests.js";
 
 const DB_DIR = join(homedir(), ".claude-analyzer");
 const DB_PATH = join(DB_DIR, "cache.db");
@@ -24,7 +25,8 @@ const DB_PATH = join(DB_DIR, "cache.db");
 // v13: backgroundTasks, scheduledFires, cronTasks in session meta.
 // v14: scheduledFireCount (exact, fires list keeps newest 500) and ArtifactMeta.promptsTruncated.
 // v15: compaction quality (CompactEvent idle/reattached*), permissionTimeline, commandPermissionEvents.
-const SCHEMA_VERSION = 15;
+// v16: fileChurn (per-file edits/snapshots/reverts) and apiRequests (api-request* aggregates) in session meta.
+const SCHEMA_VERSION = 16;
 
 let db: Database.Database | null = null;
 
@@ -271,6 +273,8 @@ export function loadCachedMeta(filePath: string): SessionMeta {
     parsed.cronTasks = parsed.cronTasks ?? [];
     parsed.permissionTimeline = parsed.permissionTimeline ?? [];
     parsed.commandPermissionEvents = parsed.commandPermissionEvents ?? 0;
+    parsed.fileChurn = parsed.fileChurn ?? [];
+    parsed.apiRequests = parsed.apiRequests ?? emptyApiRequests();
     // Pre-v7 meta had a flat latency object; drop it rather than misattribute it.
     parsed.latency = parsed.latency?.main && parsed.latency?.subagent ? parsed.latency : emptyLatency();
     return parsed;

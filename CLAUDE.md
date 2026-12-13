@@ -18,7 +18,7 @@ Local app to inspect Claude Code JSONL session logs for token usage and cost per
 
 ```
 packages/analyzer/   Core JSONL parser + SQLite cache (~/.claude-analyzer/cache.db)
-packages/mcp/        MCP server (21 tools, stdio transport)
+packages/mcp/        MCP server (23 tools, stdio transport)
 next-app/            Next.js app — API routes + React UI (localhost:3737)
 ```
 
@@ -73,6 +73,8 @@ To use from another project, add to their `.mcp.json`:
 - `get_memory_overview` — auto-memory per project: counts by type, token size, index tokens per session, dead links / unindexed memories
 - `get_background_tasks` — background shell/agent tasks (status, success rate, duration), scheduled fires, ~/.claude/jobs, cost of task-notification/scheduled prompts
 - `get_long_term_history` — daily/monthly token history from the stats cache merged with JSONL days, each marked by source
+- `get_code_churn` — per-file edits, prompts, snapshot versions, reverts and prompt cost; thrash files; file-history dir stats
+- `get_api_request_stats` — api-request shape/routing: requests by model/route/effort/beta, request-size proxies, requested-vs-actual model mismatches
 - `refresh_cache` — re-scan JSONL files
 
 
@@ -88,11 +90,13 @@ JSONL files read from `~/.claude/projects/`. Cache stored at `~/.claude-analyzer
 
 - **Auto memory**: notes Claude Code saves per project in `~/.claude/projects/<key>/memory/*.md` (YAML frontmatter: `name`, `description`, `type` top-level or under `metadata`, optional `originSessionId`), indexed by `MEMORY.md`. The index is loaded into every session; topic files are read on demand. Parsed by `readProjectMemory`.
 - **Background task**: a shell command or agent Claude Code runs in the background, tracked by `task_status` attachments (`taskId`, `taskType`, `status`, `description`) and stored deduped by id as `SessionMeta.backgroundTasks` (kind shell/agent, latest status, start/end, duration). Its completion often starts a `task_notification`-origin prompt; cost is attributed through those prompts.
+- **API request shape**: `api-request` (params: requested model, betas, max_tokens, thinking, effort, context_management; `shapeHash`), `api-request-shape` (system blocks + tool definitions keyed by hash, source of tool-count/char size proxies) and `api-request-route` (provider/credential) records. Aggregated as `SessionMeta.apiRequests`; there is no requestId join to turns, so requested-vs-actual model pairs each request with the next new response in the file.
 - **Cache efficiency**: ratio of cache-read tokens to total input tokens for a session; higher means cheaper per-token cost, driven by prompt caching and CLAUDE.md size.
 - **Cache-miss waste**: dollars lost when tokens that should have hit the prompt cache were re-billed at the cache-write rate instead of the cache-read rate; sourced from per-turn `message.diagnostics.cache_miss_reason` and grouped by invalidation reason (e.g. `tools_changed`).
 - **Cost reconciliation**: comparison of the analyzer's token-priced cost with Claude Code's own `cost-state` figure. `cost-state` is cumulative per process (`startTime`) and resets on resume, so a session's reported cost sums the last record of each segment. Each segment keeps a coverage window `[startTime, coveredThrough]` (process start to the latest record before its last flush); turns inside no window — a still-running process, or one that crashed before flushing — are the "unreported tail", not drift. Computed per session by `reconcileSession` (used by `buildCostReconciliation` and the session API).
 - **CLAUDE.md overhead**: token cost that instruction files add to every session's context. Two figures: the *estimate* (project CLAUDE.md files read from disk, char count via `CHARS_PER_TOKEN` (3.5)) and the *actual* (what Claude Code logged as loaded, see Instruction load). Actual is preferred; the disk estimate is the fallback when no loads were logged, and the per-project delta between them is reported by `buildInstructionLoadAnalytics`.
 - **Compaction quality**: per-`CompactEvent` health signals (schema v15): `idle` (Claude Code's "Compacted while idle" notice, i.e. user away before cache expiry) vs mid-work; files re-attached after the boundary, `reattachedFiles`/`reattachedTokens` from `file` attachments (size via `CHARS_PER_TOKEN`) and `reattachedRefs` from path-only `compact_file_reference` attachments (no size recorded); collected until the first assistant line after the boundary. `buildCompactionQuality` adds post-compaction cost (first 3 main turns) and rebuild cost (cache-write cost of the first).
+- **Code churn**: per-file edit activity in `SessionMeta.fileChurn` (top 200 files): successful Edit/Write/MultiEdit/NotebookEdit calls, distinct prompts, `file-history-snapshot` backup versions, and reverts (an Edit whose old/new text is the inverse of an earlier one, or a Write restoring earlier content; compared by hash only). *Thrash* = any revert, or 5+ edits over 3+ prompts. Cost is that of the whole prompts that edited the file (`promptCostsBySession`), so rows overlap.
 - **Compaction**: automatic context-window compression triggered when context fills; each `CompactEvent` records trigger, tokens before/after, and duration. Treated as context-management friction.
 - **Context-limit hit**: a session event where the context window maxed out ("you've hit your limit"); counted per session as a difficulty/overhead signal.
 - **Efficiency insights**: the turn-derived analytics bundle (cache-miss waste, thinking drops, latency breakdown, subagent cost share, model switching, turn cadence, temporal usage, ephemeral TTL split, hook overhead, queued messages) computed by `buildEfficiencyInsights` and surfaced on the `/efficiency` page.

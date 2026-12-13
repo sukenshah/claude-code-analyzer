@@ -3,6 +3,8 @@ import { getProjectName, getProjectPath } from "./scanner.js";
 import { scanClaudeMd } from "./claude-md.js";
 import { emptyMeta, emptyLatency, emptyLatencyPart, emptySkills, MAX_INSTRUCTION_LOADS, mergeArtifactLists, MAX_PERMISSION_TIMELINE } from "./parser.js";
 import { mergeBackgroundTasks, mergeScheduledFires, mergeCronTasks } from "./background.js";
+import { mergeFileChurn } from "./churn.js";
+import { mergeApiRequests } from "./api-requests.js";
 import { addReportedCost } from "./reconcile.js";
 import type { LatencyMeta, LatencyPart, TurnRecord, SessionRecord, ProjectRecord, GlobalSummary, DailyStats, SessionMeta, SkillMeta, InstructionLoad, PermissionModeChange } from "./types.js";
 
@@ -112,6 +114,8 @@ export function mergeMeta(a: SessionMeta, b: SessionMeta): SessionMeta {
     scheduledFires: mergeScheduledFires(a.scheduledFires, b.scheduledFires),
     scheduledFireCount: (a.scheduledFireCount ?? a.scheduledFires?.length ?? 0) + (b.scheduledFireCount ?? b.scheduledFires?.length ?? 0),
     cronTasks: mergeCronTasks(a.cronTasks, b.cronTasks),
+    fileChurn: mergeFileChurn(a.fileChurn, b.fileChurn),
+    apiRequests: mergeApiRequests(a.apiRequests, b.apiRequests),
     thinkingDrops: [...(a.thinkingDrops ?? []), ...(b.thinkingDrops ?? [])].sort((x, y) => x.timestamp.localeCompare(y.timestamp)),
   };
 }

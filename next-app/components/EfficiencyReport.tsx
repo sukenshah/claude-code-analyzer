@@ -101,6 +101,8 @@ interface EfficiencyData {
   byOrigin?: Array<{ origin: string; prompts: number; turns: number; cost: number; costShare: number }>;
   byEffort?: Array<{ effort: string; turns: number; cost: number; outputTokens: number; costShare: number }>;
   permissions?: { total: number; autoApproved: number; manualApproved: number; rejected: number; manualRate: number };
+  codeChurn?: { sessionsWithChurn: number; files: number; totalEdits: number; thrashFiles: number; totalReverts: number; totalSnapshots: number; thrashCost: number; rows: Array<{ path: string; projectName: string; sessions: number; edits: number; prompts: number; snapshots: number; reverts: number; cost: number; thrash: boolean }> };
+  apiRequests?: { sessionsWithRequests: number; requests: number; routeRecords: number; byModel: Array<{ model: string; requests: number }>; byEffort: Array<{ effort: string; requests: number }>; routes: Array<{ route: string; records: number }>; byBeta: Array<{ beta: string; requests: number }>; withContextEdits: number; avgMaxTokens: number; shapedRequests: number; avgToolCount: number; maxToolCount: number; avgToolChars: number; avgSystemChars: number; compared: number; mismatchCount: number; mismatches: Array<{ pair: string; requests: number }> };
   permissionModes?: { rows: Array<{ mode: string; turns: number; cost: number; costShare: number; sessions: number; activeMs: number }>; sessionsWithChanges: number; totalChanges: number; commandPermissionEvents: number };
   bashHealth?: { calls: number; timeouts: number; largeOutputs: number; timeoutRate: number };
   turnDuration?: { count: number; medianMs: number; p90Ms: number; totalMs: number };
@@ -704,6 +706,59 @@ export function EfficiencyReport() {
               <tr><td>API errors</td><td>{data.apiErrors ?? 0}</td></tr>
             </tbody>
           </table>
+        </section>
+      )}
+
+      {/* Most-churned files */}
+      {(data.codeChurn?.rows.length ?? 0) > 0 && (
+        <section className="card">
+          <h2>Most-churned Files</h2>
+          <p className="section-desc">
+            {data.codeChurn!.totalEdits} successful edits across {data.codeChurn!.files} files in {data.codeChurn!.sessionsWithChurn} sessions;
+            {" "}{data.codeChurn!.thrashFiles} thrash files (a revert, or 5+ edits over 3+ prompts), {data.codeChurn!.totalReverts} reverts.
+            Cost is the whole prompts that edited the file, so rows overlap.
+          </p>
+          <table className="table">
+            <thead><tr><th>File</th><th>Project</th><th>Sessions</th><th>Edits</th><th>Prompts</th><th>Snapshots</th><th>Reverts</th><th>Prompt cost</th></tr></thead>
+            <tbody>
+              {data.codeChurn!.rows.map((r) => (
+                <tr key={r.projectName + r.path}>
+                  <td className="mono" title={r.path}>{r.path.length > 60 ? "…" + r.path.slice(-59) : r.path}{r.thrash && <> <span className="badge">thrash</span></>}</td>
+                  <td>{r.projectName}</td><td>{r.sessions}</td><td>{r.edits}</td><td>{r.prompts}</td><td>{r.snapshots}</td><td>{r.reverts}</td><td>{fmtCost(r.cost)}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </section>
+      )}
+
+      {/* API request shape & routing */}
+      {(data.apiRequests?.requests ?? 0) > 0 && (
+        <section className="card">
+          <h2>API Requests</h2>
+          <p className="section-desc">
+            {data.apiRequests!.requests} requests in {data.apiRequests!.sessionsWithRequests} sessions. Tools per request avg {data.apiRequests!.avgToolCount} (max {data.apiRequests!.maxToolCount}),
+            {" "}tool-definition chars avg {Math.round(data.apiRequests!.avgToolChars / 1000)}K, system chars avg {Math.round(data.apiRequests!.avgSystemChars / 1000)}K,
+            {" "}{data.apiRequests!.withContextEdits} with context-management edits. Requested vs actual model: {data.apiRequests!.mismatchCount} mismatches of {data.apiRequests!.compared} compared.
+          </p>
+          <table className="table">
+            <thead><tr><th>Requested model</th><th>Requests</th><th>Effort</th><th>Requests</th><th>Route</th><th>Records</th></tr></thead>
+            <tbody>
+              {Array.from({ length: Math.max(data.apiRequests!.byModel.length, data.apiRequests!.byEffort.length, data.apiRequests!.routes.length, 1) }).slice(0, 8).map((_, i) => {
+                const m = data.apiRequests!.byModel[i], e = data.apiRequests!.byEffort[i], r = data.apiRequests!.routes[i];
+                return (
+                  <tr key={i}>
+                    <td><code>{m?.model ?? ""}</code></td><td>{m?.requests ?? ""}</td>
+                    <td>{e?.effort ?? ""}</td><td>{e?.requests ?? ""}</td>
+                    <td>{r?.route ?? ""}</td><td>{r?.records ?? ""}</td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+          {data.apiRequests!.mismatches.length > 0 && (
+            <p className="section-desc">Mismatches: {data.apiRequests!.mismatches.slice(0, 5).map((m) => `${m.pair} (${m.requests})`).join("; ")}</p>
+          )}
         </section>
       )}
 

@@ -3,7 +3,7 @@ import { join } from "path";
 import { homedir } from "os";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
-import { analyze, formatCost, simulateCost, isKnownModel, getActiveSessions, getLiveSessionView, readStatsCache, buildLongTermHistory, buildEfficiencyInsights, buildPermissionModeStats, buildCompactionQuality, buildCostReconciliation, buildSubagentAnalytics, buildSkillAnalytics, buildArtifactAnalytics, buildBackgroundAnalytics, searchPrompts, buildInstructionLoadAnalytics, readProjectMemory, resolveClaudeProjectsDir, getProjectName } from "@claude-analyzer/analyzer";
+import { analyze, formatCost, simulateCost, isKnownModel, getActiveSessions, getLiveSessionView, readStatsCache, buildLongTermHistory, buildEfficiencyInsights, buildPermissionModeStats, buildCompactionQuality, buildCostReconciliation, buildSubagentAnalytics, buildSkillAnalytics, buildArtifactAnalytics, buildBackgroundAnalytics, buildCodeChurn, readFileHistoryStats, buildApiRequestStats, searchPrompts, buildInstructionLoadAnalytics, readProjectMemory, resolveClaudeProjectsDir, getProjectName } from "@claude-analyzer/analyzer";
 import type { AnalysisResult } from "@claude-analyzer/analyzer";
 
 let cachedResult: AnalysisResult | null = null;
@@ -1695,6 +1695,75 @@ export function registerTools(server: McpServer): void {
           `  ${m.month}  ${fmtTokens(m.tokens).padStart(8)} tok  ${(m.cost > 0 ? formatCost(m.cost) : "—").padStart(9)}  ${m.days} days (${m.statsOnlyDays} stats-cache only)`);
       }
       return { content: [{ type: "text", text: [...head, ...rows].join("\n") }] };
+    }
+  );
+
+  // ── get_code_churn ───────────────────────────────────────────────────────────
+
+  server.registerTool(
+    "get_code_churn",
+    {
+      description:
+        "Code churn / edit thrash: per file, successful Edit/Write/MultiEdit/NotebookEdit calls, distinct prompts that edited it, file-history snapshot versions, " +
+        "exact reverts (an edit undoing an earlier one, or a Write restoring earlier content; compared by hash, content is never stored) and the cost of the prompts that edited it. " +
+        "Thrash = any revert, or 5+ edits over 3+ prompts. Also summarises the ~/.claude/file-history backup directory (names/sizes only).",
+      inputSchema: {
+        project: z.string().optional().describe("Project name/path substring to filter. Omit for all projects."),
+        days: z.number().optional().default(0).describe("Lookback window in days by session last activity (default 0 = all time)."),
+        limit: z.number().optional().default(15).describe("Max files to list (default 15)."),
+        thrash_only: z.boolean().optional().default(false).describe("Only list files flagged as thrash."),
+      },
+    },
+    async (input) => {
+      const result = await getResult();
+      const c = buildCodeChurn(result.sessions.values(), { days: input.days, project: input.project, limit: input.limit, thrashOnly: input.thrash_only });
+      const fh = readFileHistoryStats();
+      const lines = [
+        `Code churn: ${c.totalEdits} edits over ${c.files} files in ${c.sessionsWithChurn} sessions; ${c.thrashFiles} thrash files (cost of their prompts ${formatCost(c.thrashCost)}), ${c.totalReverts} reverts, ${c.totalSnapshots} snapshot versions.`,
+        ``,
+        ...c.rows.map((r) => `  ${r.thrash ? "!" : " "} ${String(r.edits).padStart(4)} edits  ${String(r.prompts).padStart(3)} prompts  ${String(r.snapshots).padStart(3)} snaps  ${String(r.reverts).padStart(2)} reverts  ${formatCost(r.cost).padStart(9)}  ${r.path}  [${r.projectName}]`),
+        ``,
+        fh.exists
+          ? `file-history: ${fh.sessionDirs} session dirs, ${fh.backupFiles} backups, ${fmtTokens(fh.totalBytes)}B total (largest ${fmtTokens(fh.largestBytes)}B); versions ${Object.entries(fh.byVersion).map(([k, v]) => `${k}:${v}`).join(" ") || "none"}.`
+          : `file-history: directory not found.`,
+        `Note: edit counts are limited to the top 200 files per session; prompt cost is the whole prompt (all files edited in it), so rows overlap.`,
+      ];
+      return { content: [{ type: "text", text: lines.join("\n") }] };
+    }
+  );
+
+  // ── get_api_request_stats ────────────────────────────────────────────────────
+
+  server.registerTool(
+    "get_api_request_stats",
+    {
+      description:
+        "API request shape and routing from api-request / api-request-shape / api-request-route records: requests by requested model, query source, effort, thinking mode and beta flags, " +
+        "route (provider/credential), request-size proxies (tool count, tool-definition and system-prompt characters, max_tokens), context-management usage, and requests whose response came from a different model than requested.",
+      inputSchema: {
+        project: z.string().optional().describe("Project name/path substring to filter. Omit for all projects."),
+        days: z.number().optional().default(0).describe("Lookback window in days by session last activity (default 0 = all time)."),
+      },
+    },
+    async (input) => {
+      const result = await getResult();
+      const a = buildApiRequestStats(result.sessions.values(), { days: input.days, project: input.project });
+      if (a.requests === 0) return { content: [{ type: "text", text: "No api-request records found (older Claude Code versions do not write them)." }] };
+      const list = (rows: Array<[string, number]>, n = 8) => rows.slice(0, n).map(([k, v]) => `  ${String(v).padStart(7)}  ${k}`);
+      const lines = [
+        `API requests: ${a.requests} in ${a.sessionsWithRequests} sessions; ${a.routeRecords} route records; ${a.withContextEdits} with context-management edits.`,
+        `Request size proxies (shape-joined ${a.shapedRequests}): tools avg ${a.avgToolCount} (max ${a.maxToolCount}), tool-definition chars avg ${fmtTokens(a.avgToolChars)} (max ${fmtTokens(a.maxToolChars)}), system chars avg ${fmtTokens(a.avgSystemChars)} (max ${fmtTokens(a.maxSystemChars)}), max_tokens avg ${a.avgMaxTokens} (max ${a.maxMaxTokens}).`,
+        `Model mismatches: ${a.mismatchCount} of ${a.compared} compared responses.`,
+        ``, `By requested model:`, ...list(a.byModel.map((r) => [r.model, r.requests])),
+        ``, `By query source:`, ...list(a.byQuerySource.map((r) => [r.source, r.requests])),
+        ``, `By effort:`, ...list(a.byEffort.map((r) => [r.effort, r.requests])),
+        ``, `By thinking mode:`, ...list(a.byThinking.map((r) => [r.mode, r.requests])),
+        ``, `Routes (route records):`, ...list(a.routes.map((r) => [r.route, r.records])),
+        ``, `Beta flags:`, ...list(a.byBeta.map((r) => [r.beta, r.requests]), 12),
+        ...(a.mismatches.length ? [``, `Requested -> actual model:`, ...list(a.mismatches.map((r) => [r.pair, r.requests]))] : []),
+        ``, `Note: requests are not joinable to turns by id (api-request ids differ from requestId); the model comparison pairs each request with the next new response in the same file.`,
+      ];
+      return { content: [{ type: "text", text: lines.join("\n") }] };
     }
   );
 
