@@ -5,6 +5,15 @@ import Link from "next/link";
 import { CostReconciliation } from "./CostReconciliation";
 import { SubagentAnalytics } from "./SubagentAnalytics";
 
+interface LatencyThread {
+  thinkingMs: number;
+  toolInputStreamMs: number;
+  toolExecMs: number;
+  toolExecWallMs: number;
+  toolExecCount: number;
+  toolExecIgnored: number;
+}
+
 interface TemporalBucket {
   label: string;
   turns: number;
@@ -45,16 +54,15 @@ interface EfficiencyData {
     topSessions: Array<{ sessionId: string; projectName: string; events: number; estWasteCost: number }>;
   };
   latency?: {
-    thinkingMs: number;
-    toolInputStreamMs: number;
-    toolExecMs: number;
-    toolExecCount: number;
-    toolExecIgnored: number;
+    coveredSessions: number;
+    uncoveredSessions: number;
     turnWallMs: number;
+    main: LatencyThread;
+    subagent: LatencyThread;
     reported: { sessions: number; apiMs: number; toolMs: number; wallMs: number };
     shares: { thinking: number; toolInputStream: number; toolExec: number };
     byTool: Array<{ tool: string; count: number; totalMs: number; avgMs: number; maxMs: number }>;
-    topSessions: Array<{ sessionId: string; projectName: string; thinkingMs: number; toolExecMs: number; turnWallMs: number }>;
+    topSessions: Array<{ sessionId: string; projectName: string; thinkingMs: number; toolExecWallMs: number; subagentToolExecMs: number; turnWallMs: number }>;
   };
   ephemeral: { total5mTokens: number; total1hTokens: number; pct5m: number };
   hooks: {
@@ -479,30 +487,42 @@ export function EfficiencyReport() {
       )}
 
       {/* Latency breakdown */}
-      {data.latency && (data.latency.turnWallMs > 0 || data.latency.thinkingMs > 0 || data.latency.toolExecMs > 0) && (
+      {data.latency && (data.latency.turnWallMs > 0 || data.latency.main.thinkingMs > 0 || data.latency.main.toolExecMs > 0 || data.latency.subagent.toolExecMs > 0) && (
         <section className="card">
           <h2>Where Time Goes</h2>
           <p className="section-desc">
-            How much of your agent working time is spent thinking, streaming tool arguments, and running tools.
-            Shares are of total prompt wall time and overlap only approximately: thinking and streaming happen inside API time,
-            while tool execution is derived from tool-call to tool-result timestamps (gaps over 30 minutes are ignored), so it also includes any time spent waiting for you to approve a tool or answer a question.
+            How much of the main thread&apos;s working time is spent thinking, streaming tool arguments, and running tools.
+            Shares are of main-thread prompt wall time across {data.latency.coveredSessions} sessions with turn-duration records
+            {data.latency.uncoveredSessions > 0 ? ` (${data.latency.uncoveredSessions} sessions without them are excluded)` : ""}, and overlap only approximately:
+            thinking and streaming happen inside API time. Tool execution is wall clock from tool-call to tool-result timestamps with parallel calls counted once
+            (gaps over 30 minutes are ignored), so it also includes any time spent waiting for you to approve a tool or answer a question.
           </p>
           <div className="stat-grid">
             <div className="stat-card">
-              <span className="stat-value">{fmtMs(data.latency.thinkingMs)}</span>
+              <span className="stat-value">{fmtMs(data.latency.main.thinkingMs)}</span>
               <span className="stat-label">Thinking</span>
               <span className="stat-sub">{data.latency.shares.thinking.toFixed(1)}% of {fmtMs(data.latency.turnWallMs)} wall time</span>
             </div>
             <div className="stat-card">
-              <span className="stat-value">{fmtMs(data.latency.toolInputStreamMs)}</span>
+              <span className="stat-value">{fmtMs(data.latency.main.toolInputStreamMs)}</span>
               <span className="stat-label">Tool-input streaming</span>
               <span className="stat-sub">{data.latency.shares.toolInputStream.toFixed(1)}% · model writing tool arguments</span>
             </div>
             <div className="stat-card">
-              <span className="stat-value">{fmtMs(data.latency.toolExecMs)}</span>
+              <span className="stat-value">{fmtMs(data.latency.main.toolExecWallMs)}</span>
               <span className="stat-label">Tool execution</span>
-              <span className="stat-sub">{data.latency.shares.toolExec.toFixed(1)}% · {data.latency.toolExecCount} calls{data.latency.toolExecIgnored > 0 ? ` · ${data.latency.toolExecIgnored} ignored` : ""}</span>
+              <span className="stat-sub">
+                {data.latency.shares.toolExec.toFixed(1)}% · {data.latency.main.toolExecCount} calls · {fmtMs(data.latency.main.toolExecMs)} summed per call
+                {data.latency.main.toolExecIgnored > 0 ? ` · ${data.latency.main.toolExecIgnored} ignored` : ""}
+              </span>
             </div>
+            {(data.latency.subagent.thinkingMs > 0 || data.latency.subagent.toolExecMs > 0) && (
+              <div className="stat-card">
+                <span className="stat-value">{fmtMs(data.latency.subagent.thinkingMs)} / {fmtMs(data.latency.subagent.toolExecWallMs)}</span>
+                <span className="stat-label">Subagent time (runs in parallel)</span>
+                <span className="stat-sub">thinking / tool exec · {data.latency.subagent.toolExecCount} calls · not part of shares</span>
+              </div>
+            )}
             {data.latency.reported.sessions > 0 && (
               <div className="stat-card">
                 <span className="stat-value">{fmtMs(data.latency.reported.apiMs)} / {fmtMs(data.latency.reported.toolMs)}</span>
@@ -513,7 +533,7 @@ export function EfficiencyReport() {
           </div>
           {data.latency.byTool.length > 0 && (
             <>
-              <h3>Slowest tools (total execution time)</h3>
+              <h3>Slowest tools (summed per call, main + subagents; parallel calls overlap)</h3>
               <BarTable
                 rows={data.latency.byTool.map((t) => ({
                   key: t.tool,
@@ -528,7 +548,7 @@ export function EfficiencyReport() {
           {data.latency.topSessions.length > 0 && (
             <table className="table">
               <thead>
-                <tr><th>Top sessions</th><th>Project</th><th>Wall time</th><th>Thinking</th><th>Tool exec</th></tr>
+                <tr><th>Top sessions</th><th>Project</th><th>Wall time</th><th>Thinking</th><th>Tool exec</th><th>Subagent tool exec</th></tr>
               </thead>
               <tbody>
                 {data.latency.topSessions.map((s) => (
@@ -541,7 +561,8 @@ export function EfficiencyReport() {
                     <td>{s.projectName}</td>
                     <td>{fmtMs(s.turnWallMs)}</td>
                     <td>{fmtMs(s.thinkingMs)}</td>
-                    <td>{fmtMs(s.toolExecMs)}</td>
+                    <td>{fmtMs(s.toolExecWallMs)}</td>
+                    <td>{fmtMs(s.subagentToolExecMs)}</td>
                   </tr>
                 ))}
               </tbody>

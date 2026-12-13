@@ -1,12 +1,12 @@
 import { sumUsage, sumCost } from "./cost.js";
 import { getProjectName, getProjectPath } from "./scanner.js";
 import { scanClaudeMd } from "./claude-md.js";
-import { emptyMeta, emptyLatency } from "./parser.js";
+import { emptyMeta, emptyLatency, emptyLatencyPart } from "./parser.js";
 import { addReportedCost } from "./reconcile.js";
-import type { LatencyMeta, TurnRecord, SessionRecord, ProjectRecord, GlobalSummary, DailyStats, SessionMeta } from "./types.js";
+import type { LatencyMeta, LatencyPart, TurnRecord, SessionRecord, ProjectRecord, GlobalSummary, DailyStats, SessionMeta } from "./types.js";
 
-export function mergeLatency(a: LatencyMeta = emptyLatency(), b: LatencyMeta = emptyLatency()): LatencyMeta {
-  const byTool: LatencyMeta["toolExecByTool"] = {};
+function mergeLatencyPart(a: LatencyPart = emptyLatencyPart(), b: LatencyPart = emptyLatencyPart()): LatencyPart {
+  const byTool: LatencyPart["toolExecByTool"] = {};
   for (const src of [a.toolExecByTool ?? {}, b.toolExecByTool ?? {}]) {
     for (const [k, v] of Object.entries(src)) {
       const t = byTool[k] ?? (byTool[k] = { count: 0, totalMs: 0, maxMs: 0 });
@@ -16,9 +16,16 @@ export function mergeLatency(a: LatencyMeta = emptyLatency(), b: LatencyMeta = e
   return {
     thinkingMs: a.thinkingMs + b.thinkingMs, thinkingBlocks: a.thinkingBlocks + b.thinkingBlocks,
     toolInputStreamMs: a.toolInputStreamMs + b.toolInputStreamMs, toolInputStreams: a.toolInputStreams + b.toolInputStreams,
-    toolExecMs: a.toolExecMs + b.toolExecMs, toolExecCount: a.toolExecCount + b.toolExecCount,
+    toolExecMs: a.toolExecMs + b.toolExecMs,
+    // Wall unions are per file; files of one session are summed (main-thread files don't overlap in practice).
+    toolExecWallMs: (a.toolExecWallMs ?? 0) + (b.toolExecWallMs ?? 0),
+    toolExecCount: a.toolExecCount + b.toolExecCount,
     toolExecIgnored: a.toolExecIgnored + b.toolExecIgnored, toolExecByTool: byTool,
   };
+}
+
+export function mergeLatency(a: LatencyMeta = emptyLatency(), b: LatencyMeta = emptyLatency()): LatencyMeta {
+  return { main: mergeLatencyPart(a.main, b.main), subagent: mergeLatencyPart(a.subagent, b.subagent) };
 }
 
 export function mergeToolCallCounts(a: Record<string, number>, b: Record<string, number>): Record<string, number> {

@@ -304,3 +304,18 @@ describe("mergeMeta prompt/queue/permission fields", () => {
     expect(m.permissionDecisions).toEqual({ "accept/config": 3, "reject/user_reject": 1 });
   });
 });
+
+describe("mergeLatency", () => {
+  test("keeps main and subagent parts apart and sums wall unions", async () => {
+    const { mergeLatency } = await import("../src/aggregator.js");
+    const { emptyLatency } = await import("../src/parser.js");
+    const main = emptyLatency();
+    Object.assign(main.main, { thinkingMs: 100, toolExecMs: 50, toolExecWallMs: 30, toolExecCount: 2, toolExecByTool: { Bash: { count: 2, totalMs: 50, maxMs: 40 } } });
+    const sub = emptyLatency();
+    Object.assign(sub.subagent, { thinkingMs: 900, toolExecMs: 70, toolExecWallMs: 70, toolExecCount: 1, toolExecByTool: { Bash: { count: 1, totalMs: 70, maxMs: 70 } } });
+    const m = mergeLatency(main, sub);
+    expect(m.main).toMatchObject({ thinkingMs: 100, toolExecMs: 50, toolExecWallMs: 30, toolExecCount: 2 });
+    expect(m.subagent).toMatchObject({ thinkingMs: 900, toolExecMs: 70, toolExecWallMs: 70, toolExecCount: 1 });
+    expect(m.main.toolExecByTool.Bash.count).toBe(2);
+  });
+});

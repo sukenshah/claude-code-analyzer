@@ -734,15 +734,23 @@ describe("get_efficiency_insights latency section", () => {
         ...EMPTY_META,
         turnDurationsMs: [3_600_000],
         latency: {
-          thinkingMs: 900_000, thinkingBlocks: 3, toolInputStreamMs: 360_000, toolInputStreams: 2, toolExecMs: 1_800_000, toolExecCount: 4, toolExecIgnored: 1,
-          toolExecByTool: { Bash: { count: 4, totalMs: 1_800_000, maxMs: 900_000 } },
+          main: {
+            thinkingMs: 900_000, thinkingBlocks: 3, toolInputStreamMs: 360_000, toolInputStreams: 2, toolExecMs: 2_400_000, toolExecWallMs: 1_800_000, toolExecCount: 4, toolExecIgnored: 1,
+            toolExecByTool: { Bash: { count: 4, totalMs: 2_400_000, maxMs: 900_000 } },
+          },
+          subagent: {
+            thinkingMs: 7_200_000, thinkingBlocks: 9, toolInputStreamMs: 0, toolInputStreams: 0, toolExecMs: 600_000, toolExecWallMs: 600_000, toolExecCount: 2, toolExecIgnored: 0,
+            toolExecByTool: {},
+          },
         },
       },
     });
     setCachedResult(makeResult({ sessions: new Map([[session.sessionId, session]]), allTurns: session.turns }));
     const text = await server.text("get_efficiency_insights", {});
     expect(text).toMatch(/Latency breakdown/);
+    expect(text).toMatch(/Thinking:.*25%/);
     expect(text).toMatch(/Tool execution:.*50%/);
+    expect(text).toMatch(/Subagent time \(runs in parallel/);
     expect(text).toMatch(/Bash/);
   });
 });

@@ -160,16 +160,26 @@ export interface SessionMeta {
   latency?: LatencyMeta;
 }
 
-export interface LatencyMeta {
+// Latency for one thread kind. Main-thread files and subagent files are kept apart because
+// subagents run in parallel with the main thread, so their time cannot share its wall-clock denominator.
+export interface LatencyPart {
   thinkingMs: number;
   thinkingBlocks: number;
   toolInputStreamMs: number;
   toolInputStreams: number;
+  // Summed per-call execution time: parallel calls overlap, so this can exceed wall time.
   toolExecMs: number;
+  // Wall-clock union of [tool_use ts, tool_result ts] intervals within one file (parallel calls counted once).
+  toolExecWallMs: number;
   toolExecCount: number;
   // Tool-result gaps dropped as negative or over 30 minutes (session breaks).
   toolExecIgnored: number;
   toolExecByTool: Record<string, { count: number; totalMs: number; maxMs: number }>;
+}
+
+export interface LatencyMeta {
+  main: LatencyPart;
+  subagent: LatencyPart;
 }
 
 export interface ThinkingDropEvent {

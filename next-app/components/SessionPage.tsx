@@ -227,11 +227,15 @@ export function SessionPage() {
               <span className="meta-value">{fmtDurMs(medianOf(session.meta.turnDurationsMs ?? []))}</span>
             </div>
           )}
-          {session.meta.latency && (session.meta.latency.thinkingMs > 0 || session.meta.latency.toolExecMs > 0) && (
+          {session.meta.latency?.main && (session.meta.latency.main.thinkingMs > 0 || session.meta.latency.main.toolExecMs > 0 || session.meta.latency.subagent.toolExecMs > 0) && (
             <div className="meta-row">
               <span className="meta-label">Time</span>
               <span className="meta-value">
-                thinking {fmtDurMs(session.meta.latency.thinkingMs)} · tool exec {fmtDurMs(session.meta.latency.toolExecMs)}
+                thinking {fmtDurMs(session.meta.latency.main.thinkingMs)} · tool exec {fmtDurMs(session.meta.latency.main.toolExecWallMs)} wall
+                {session.meta.latency.main.toolExecMs > session.meta.latency.main.toolExecWallMs ? ` (${fmtDurMs(session.meta.latency.main.toolExecMs)} summed)` : ""}
+                {session.meta.latency.subagent.thinkingMs > 0 || session.meta.latency.subagent.toolExecMs > 0
+                  ? ` · subagents (parallel): thinking ${fmtDurMs(session.meta.latency.subagent.thinkingMs)}, tool exec ${fmtDurMs(session.meta.latency.subagent.toolExecWallMs)}`
+                  : ""}
               </span>
             </div>
           )}

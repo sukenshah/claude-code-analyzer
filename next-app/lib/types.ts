@@ -40,16 +40,7 @@ export interface SessionMeta {
   limitHitCount: number;
   apiErrorCount?: number;
   turnDurationsMs?: number[];
-  latency?: {
-    thinkingMs: number;
-    thinkingBlocks: number;
-    toolInputStreamMs: number;
-    toolInputStreams: number;
-    toolExecMs: number;
-    toolExecCount: number;
-    toolExecIgnored: number;
-    toolExecByTool: Record<string, { count: number; totalMs: number; maxMs: number }>;
-  };
+  latency?: { main: LatencyPart; subagent: LatencyPart };
   toolCalls?: Record<string, number>;
   toolErrors?: Record<string, number>;
   permissionDenials?: Record<string, number>;
@@ -245,4 +236,16 @@ export interface GlobalSummary {
   byModel: Record<string, { usage: TokenUsage; cost: number }>;
   dailyStats: DailyStats[];
   limitHitCount: number;
+}
+
+export interface LatencyPart {
+  thinkingMs: number;
+  thinkingBlocks: number;
+  toolInputStreamMs: number;
+  toolInputStreams: number;
+  toolExecMs: number;
+  toolExecWallMs: number;
+  toolExecCount: number;
+  toolExecIgnored: number;
+  toolExecByTool: Record<string, { count: number; totalMs: number; maxMs: number }>;
 }

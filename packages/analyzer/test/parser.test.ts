@@ -10,10 +10,10 @@ beforeAll(() => { dir = mkdtempSync(join(tmpdir(), "parser-test-")); });
 afterAll(() => { rmSync(dir, { recursive: true, force: true }); });
 
 let n = 0;
-async function parse(lines: unknown[]) {
+async function parse(lines: unknown[], isSubagent = false) {
   const filePath = join(dir, `f${n++}.jsonl`);
   writeFileSync(filePath, lines.map((l) => JSON.stringify(l)).join("\n") + "\n");
-  const entry: ScanEntry = { sessionId: "sess", projectKey: "proj", filePath, isSubagent: false, agentId: null };
+  const entry: ScanEntry = { sessionId: "sess", projectKey: "proj", filePath, isSubagent, agentId: isSubagent ? "agent-1" : null };
   return parseFile(entry);
 }
 
@@ -299,7 +299,7 @@ describe("parseFile latency", () => {
       aLine("c", at(2), { type: "tool_use", id: "t1", name: "Bash" }, { toolInputStreamMs: 700 }),
       aLine("d", at(3), { type: "text", text: "x" }),
     ]);
-    expect(meta.latency).toMatchObject({ thinkingMs: 2000, thinkingBlocks: 2, toolInputStreamMs: 700, toolInputStreams: 1 });
+    expect(meta.latency!.main).toMatchObject({ thinkingMs: 2000, thinkingBlocks: 2, toolInputStreamMs: 700, toolInputStreams: 1 });
   });
 
   test("derives tool exec time per tool; ignores negative and >30min gaps", async () => {
@@ -314,10 +314,41 @@ describe("parseFile latency", () => {
       result("t4", at(30 + 31 * 60)),
       result("unknown-id", at(50)),
     ]);
-    const l = meta.latency!;
+    const l = meta.latency!.main;
     expect(l.toolExecMs).toBe(10_000);
+    expect(l.toolExecWallMs).toBe(10_000);
     expect(l.toolExecCount).toBe(2);
     expect(l.toolExecIgnored).toBe(2);
     expect(l.toolExecByTool).toEqual({ Bash: { count: 2, totalMs: 10_000, maxMs: 6000 } });
+  });
+
+  test("parallel tool calls: summed exec overlaps, wall exec is the interval union", async () => {
+    const { meta } = await parse([
+      // Three calls issued together at t=0; results land at 4s, 10s, 10s.
+      aLine("a", at(0), { type: "tool_use", id: "p1", name: "Read" }),
+      aLine("a", at(0), { type: "tool_use", id: "p2", name: "Grep" }),
+      aLine("a", at(0), { type: "tool_use", id: "p3", name: "Bash" }),
+      result("p1", at(4)),
+      { type: "user", uuid: "r-p23", timestamp: at(10), message: { content: [
+        { type: "tool_result", tool_use_id: "p2", content: "ok" }, { type: "tool_result", tool_use_id: "p3", content: "ok" },
+      ] } },
+      // A later, separate call: 20s..25s.
+      aLine("b", at(20), { type: "tool_use", id: "s1", name: "Bash" }),
+      result("s1", at(25)),
+    ]);
+    const l = meta.latency!.main;
+    expect(l.toolExecMs).toBe(4000 + 10_000 + 10_000 + 5000);
+    expect(l.toolExecWallMs).toBe(10_000 + 5000);
+    expect(l.toolExecCount).toBe(4);
+  });
+
+  test("subagent files accrue to the subagent bucket, not main", async () => {
+    const { meta } = await parse([
+      aLine("a", at(0), { type: "thinking" }, { thinkingDurationMs: 900 }),
+      aLine("b", at(1), { type: "tool_use", id: "t1", name: "Read" }, { toolInputStreamMs: 100 }),
+      result("t1", at(3)),
+    ], true);
+    expect(meta.latency!.main).toMatchObject({ thinkingMs: 0, toolExecMs: 0, toolExecWallMs: 0, toolExecCount: 0 });
+    expect(meta.latency!.subagent).toMatchObject({ thinkingMs: 900, toolInputStreamMs: 100, toolExecMs: 2000, toolExecWallMs: 2000, toolExecCount: 1 });
   });
 });

@@ -1082,21 +1082,23 @@ export function registerTools(server: McpServer): void {
             ]),
         ``,
         `── Latency breakdown (where time goes) ───────────────`,
-        ...(lat.turnWallMs === 0 && lat.thinkingMs === 0 && lat.toolExecMs === 0
+        ...(lat.turnWallMs === 0 && lat.main.thinkingMs === 0 && lat.main.toolExecMs === 0 && lat.subagent.toolExecMs === 0
           ? ["  (no latency data recorded)"]
           : [
-              `  Turn wall time:   ${fmtH(lat.turnWallMs)}  (sum of per-prompt durations; shares below are of this)`,
-              `  Thinking:         ${fmtH(lat.thinkingMs)}  ${fmtPct(lat.shares.thinking)}`,
-              `  Tool-input stream:${fmtH(lat.toolInputStreamMs).padStart(8)}  ${fmtPct(lat.shares.toolInputStream)}  (model writing tool arguments)`,
-              `  Tool execution:   ${fmtH(lat.toolExecMs)}  ${fmtPct(lat.shares.toolExec)}  (derived from timestamps; ${lat.toolExecCount} calls, ${lat.toolExecIgnored} ignored as negative or >30m)`,
+              `  Main-thread turn wall time: ${fmtH(lat.turnWallMs)}  (sum of per-prompt durations over ${lat.coveredSessions} sessions with turn_duration records; shares below are of this)`,
+              ...(lat.uncoveredSessions > 0 ? [`  ${lat.uncoveredSessions} sessions without turn_duration records excluded from shares`] : []),
+              `  Thinking:         ${fmtH(lat.main.thinkingMs)}  ${fmtPct(lat.shares.thinking)}`,
+              `  Tool-input stream:${fmtH(lat.main.toolInputStreamMs).padStart(8)}  ${fmtPct(lat.shares.toolInputStream)}  (model writing tool arguments)`,
+              `  Tool execution:   ${fmtH(lat.main.toolExecWallMs)}  ${fmtPct(lat.shares.toolExec)}  (wall clock, parallel calls counted once; summed per call ${fmtH(lat.main.toolExecMs)}; ${lat.main.toolExecCount} calls, ${lat.main.toolExecIgnored} ignored as negative or >30m; includes permission / question waits)`,
+              `  Subagent time (runs in parallel, not in shares): thinking ${fmtH(lat.subagent.thinkingMs)}, tool exec ${fmtH(lat.subagent.toolExecWallMs)} (${lat.subagent.toolExecCount} calls)`,
               ...(lat.reported.sessions > 0
                 ? [`  Claude Code reported (${lat.reported.sessions} sessions): API ${fmtH(lat.reported.apiMs)}, tools ${fmtH(lat.reported.toolMs)}, wall ${fmtH(lat.reported.wallMs)}`]
                 : []),
               `  Shares overlap only approximately: thinking and streaming happen inside API time.`,
-              `  Slowest tools (total exec time):`,
+              `  Slowest tools (summed per call across main + subagents; parallel calls overlap):`,
               ...lat.byTool.slice(0, 8).map((t) => `    ${t.tool.slice(0, 28).padEnd(28)} ${String(t.count).padStart(6)} calls  total ${fmtH(t.totalMs).padStart(7)}  avg ${fmtSec(t.avgMs / 1000).padStart(6)}  max ${fmtSec(t.maxMs / 1000)}`),
               `  Top sessions by wall time:`,
-              ...lat.topSessions.slice(0, 5).map((s) => `    ${s.sessionId.slice(0, 8)}  ${s.projectName.slice(0, 24).padEnd(24)} wall ${fmtH(s.turnWallMs)}  think ${fmtH(s.thinkingMs)}  tools ${fmtH(s.toolExecMs)}`),
+              ...lat.topSessions.slice(0, 5).map((s) => `    ${s.sessionId.slice(0, 8)}  ${s.projectName.slice(0, 24).padEnd(24)} wall ${fmtH(s.turnWallMs)}  think ${fmtH(s.thinkingMs)}  tools ${fmtH(s.toolExecWallMs)}  subagent tools ${fmtH(s.subagentToolExecMs)}`),
             ]),
         ``,
         `── Subagent Cost Share ───────────────────────────────`,

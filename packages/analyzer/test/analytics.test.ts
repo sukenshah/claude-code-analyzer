@@ -269,34 +269,64 @@ describe("buildEfficiencyInsights thinkingDrops", () => {
 
 
 describe("buildEfficiencyInsights latency", () => {
-  const lat = (o: Record<string, unknown> = {}) => ({
-    thinkingMs: 0, thinkingBlocks: 0, toolInputStreamMs: 0, toolInputStreams: 0, toolExecMs: 0, toolExecCount: 0,
+  const part = (o: Record<string, unknown> = {}) => ({
+    thinkingMs: 0, thinkingBlocks: 0, toolInputStreamMs: 0, toolInputStreams: 0, toolExecMs: 0, toolExecWallMs: 0, toolExecCount: 0,
     toolExecIgnored: 0, toolExecByTool: {}, ...o,
   });
+  const lat = (main: Record<string, unknown> = {}, subagent: Record<string, unknown> = {}) => ({ main: part(main), subagent: part(subagent) });
 
   test("zero shares without data", () => {
     const ins = buildEfficiencyInsights([turn()], [session([turn()])]);
-    expect(ins.latency).toMatchObject({ turnWallMs: 0, shares: { thinking: 0, toolInputStream: 0, toolExec: 0 }, byTool: [], topSessions: [] });
+    expect(ins.latency).toMatchObject({ turnWallMs: 0, coveredSessions: 0, uncoveredSessions: 0, shares: { thinking: 0, toolInputStream: 0, toolExec: 0 }, byTool: [], topSessions: [] });
     expect(ins.latency.reported.sessions).toBe(0);
   });
 
-  test("aggregates totals, shares, per-tool and top sessions", () => {
+  test("main-thread shares use wall-clock tool exec; per-tool table sums main + subagents", () => {
     const s1 = session([turn({ sessionId: "s1" })], meta({
       turnDurationsMs: [60_000, 40_000],
       reportedCost: { costUsd: 1, apiDurationMs: 70_000, toolDurationMs: 20_000, wallDurationMs: 100_000, linesAdded: 0, linesRemoved: 0, segments: 1, coveredThrough: null, byModel: {} },
-      latency: lat({ thinkingMs: 20_000, toolInputStreamMs: 10_000, toolExecMs: 30_000, toolExecCount: 3, toolExecIgnored: 1,
-        toolExecByTool: { Bash: { count: 2, totalMs: 25_000, maxMs: 20_000 }, Read: { count: 1, totalMs: 5000, maxMs: 5000 } } }),
+      latency: lat(
+        { thinkingMs: 20_000, toolInputStreamMs: 10_000, toolExecMs: 30_000, toolExecWallMs: 18_000, toolExecCount: 3, toolExecIgnored: 1,
+          toolExecByTool: { Bash: { count: 2, totalMs: 25_000, maxMs: 20_000 }, Read: { count: 1, totalMs: 5000, maxMs: 5000 } } },
+        // Subagent time runs in parallel: large, but must not inflate main shares.
+        { thinkingMs: 500_000, toolExecMs: 400_000, toolExecWallMs: 300_000, toolExecCount: 9, toolExecByTool: { Read: { count: 9, totalMs: 400_000, maxMs: 90_000 } } },
+      ),
     }));
     const s2 = session([turn({ sessionId: "s2" })], meta({
       turnDurationsMs: [100_000],
-      latency: lat({ toolExecMs: 5000, toolExecCount: 1, toolExecByTool: { Bash: { count: 1, totalMs: 5000, maxMs: 5000 } } }),
+      latency: lat({ toolExecMs: 5000, toolExecWallMs: 5000, toolExecCount: 1, toolExecByTool: { Bash: { count: 1, totalMs: 5000, maxMs: 5000 } } }),
     }));
     const l = buildEfficiencyInsights([...s1.turns, ...s2.turns], [s1, s2]).latency;
-    expect(l).toMatchObject({ thinkingMs: 20_000, toolInputStreamMs: 10_000, toolExecMs: 35_000, toolExecIgnored: 1, turnWallMs: 200_000 });
+    expect(l).toMatchObject({ coveredSessions: 2, uncoveredSessions: 0, turnWallMs: 200_000 });
+    expect(l.main).toEqual({ thinkingMs: 20_000, toolInputStreamMs: 10_000, toolExecMs: 35_000, toolExecWallMs: 23_000, toolExecCount: 4, toolExecIgnored: 1 });
+    expect(l.subagent).toMatchObject({ thinkingMs: 500_000, toolExecMs: 400_000, toolExecWallMs: 300_000, toolExecCount: 9 });
     expect(l.shares.thinking).toBeCloseTo(10);
-    expect(l.shares.toolExec).toBeCloseTo(17.5);
+    expect(l.shares.toolInputStream).toBeCloseTo(5);
+    expect(l.shares.toolExec).toBeCloseTo(11.5);
+    expect(l.shares.thinking + l.shares.toolInputStream + l.shares.toolExec).toBeLessThanOrEqual(100);
     expect(l.reported).toEqual({ sessions: 1, apiMs: 70_000, toolMs: 20_000, wallMs: 100_000 });
-    expect(l.byTool[0]).toEqual({ tool: "Bash", count: 3, totalMs: 30_000, avgMs: 10_000, maxMs: 20_000 });
+    expect(l.byTool[0]).toEqual({ tool: "Read", count: 10, totalMs: 405_000, avgMs: 40_500, maxMs: 90_000 });
+    expect(l.byTool[1]).toEqual({ tool: "Bash", count: 3, totalMs: 30_000, avgMs: 10_000, maxMs: 20_000 });
     expect(l.topSessions.map((s) => s.sessionId).sort()).toEqual(["s1", "s2"]);
+    expect(l.topSessions.find((s) => s.sessionId === "s1")).toMatchObject({ toolExecWallMs: 18_000, subagentToolExecMs: 300_000 });
+  });
+
+  test("sessions without turn_duration stay out of main totals and shares", () => {
+    const covered = session([turn({ sessionId: "c" })], meta({
+      turnDurationsMs: [10_000],
+      latency: lat({ thinkingMs: 2000, toolExecMs: 3000, toolExecWallMs: 3000, toolExecCount: 1 }),
+    }));
+    const uncovered = session([turn({ sessionId: "u" })], meta({
+      turnDurationsMs: [],
+      latency: lat({ thinkingMs: 90_000, toolExecMs: 90_000, toolExecWallMs: 90_000, toolExecCount: 5, toolExecByTool: { Bash: { count: 5, totalMs: 90_000, maxMs: 30_000 } } }),
+    }));
+    const l = buildEfficiencyInsights([...covered.turns, ...uncovered.turns], [covered, uncovered]).latency;
+    expect(l).toMatchObject({ coveredSessions: 1, uncoveredSessions: 1, turnWallMs: 10_000 });
+    expect(l.main).toMatchObject({ thinkingMs: 2000, toolExecWallMs: 3000, toolExecCount: 1 });
+    expect(l.shares.thinking).toBeCloseTo(20);
+    expect(l.shares.toolExec).toBeCloseTo(30);
+    // Per-tool table is not a share, so it still counts every session.
+    expect(l.byTool[0]).toMatchObject({ tool: "Bash", count: 5 });
+    expect(l.topSessions.map((s) => s.sessionId)).toEqual(["c"]);
   });
 });

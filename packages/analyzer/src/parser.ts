@@ -2,7 +2,7 @@ import { createReadStream } from "fs";
 import { createInterface } from "readline";
 import { calculateCost, estimateCacheMissCost } from "./cost.js";
 import { addReportedCost } from "./reconcile.js";
-import type { TurnRecord, ScanEntry, SessionMeta, LatencyMeta, CompactEvent, ReportedCost } from "./types.js";
+import type { TurnRecord, ScanEntry, SessionMeta, LatencyMeta, LatencyPart, CompactEvent, ReportedCost } from "./types.js";
 
 interface RawUsage {
   input_tokens?: number;
@@ -82,8 +82,24 @@ interface RawLine {
   };
 }
 
+export function emptyLatencyPart(): LatencyPart {
+  return { thinkingMs: 0, thinkingBlocks: 0, toolInputStreamMs: 0, toolInputStreams: 0, toolExecMs: 0, toolExecWallMs: 0, toolExecCount: 0, toolExecIgnored: 0, toolExecByTool: {} };
+}
+
 export function emptyLatency(): LatencyMeta {
-  return { thinkingMs: 0, thinkingBlocks: 0, toolInputStreamMs: 0, toolInputStreams: 0, toolExecMs: 0, toolExecCount: 0, toolExecIgnored: 0, toolExecByTool: {} };
+  return { main: emptyLatencyPart(), subagent: emptyLatencyPart() };
+}
+
+// Total length covered by a set of [start, end] intervals, overlaps counted once.
+export function unionMs(intervals: Array<[number, number]>): number {
+  const sorted = [...intervals].sort((a, b) => a[0] - b[0]);
+  let total = 0, curStart = -Infinity, curEnd = -Infinity;
+  for (const [s, e] of sorted) {
+    if (s > curEnd) { if (curEnd > curStart) total += curEnd - curStart; curStart = s; curEnd = e; }
+    else if (e > curEnd) curEnd = e;
+  }
+  if (curEnd > curStart) total += curEnd - curStart;
+  return total;
 }
 
 // Tool-result gaps beyond this are session breaks / resumed sessions, not execution time.
@@ -152,6 +168,9 @@ export async function parseFile(entry: ScanEntry): Promise<{ turns: TurnRecord[]
   const toolNameById = new Map<string, string>();
   const toolTsById = new Map<string, number>();
   const meta = emptyMeta();
+  // Latency accrues to the main or subagent bucket depending on which file this is.
+  const lat = entry.isSubagent ? meta.latency!.subagent : meta.latency!.main;
+  const toolExecIntervals: Array<[number, number]> = [];
   const mcpToolSet = new Set<string>();
   let lastPromptId: string | null = null;
   const originByPrompt = new Map<string, string>();
@@ -302,13 +321,13 @@ export async function parseFile(entry: ScanEntry): Promise<{ turns: TurnRecord[]
             if (startTs !== undefined && !Number.isNaN(endTs)) {
               toolTsById.delete(block.tool_use_id);
               const delta = endTs - startTs;
-              const lat = meta.latency!;
               if (delta < 0 || delta > MAX_TOOL_EXEC_MS) lat.toolExecIgnored++;
               else {
                 const name = toolNameById.get(block.tool_use_id) ?? "unknown";
                 const t = lat.toolExecByTool[name] ?? (lat.toolExecByTool[name] = { count: 0, totalMs: 0, maxMs: 0 });
                 t.count++; t.totalMs += delta; if (delta > t.maxMs) t.maxMs = delta;
                 lat.toolExecMs += delta; lat.toolExecCount++;
+                toolExecIntervals.push([startTs, endTs]);
               }
             }
           }
@@ -326,10 +345,10 @@ export async function parseFile(entry: ScanEntry): Promise<{ turns: TurnRecord[]
 
     // Latency: one line per content block, so each duration field is a distinct block.
     if (typeof parsed.thinkingDurationMs === "number") {
-      meta.latency!.thinkingMs += parsed.thinkingDurationMs; meta.latency!.thinkingBlocks++;
+      lat.thinkingMs += parsed.thinkingDurationMs; lat.thinkingBlocks++;
     }
     if (typeof parsed.toolInputStreamMs === "number") {
-      meta.latency!.toolInputStreamMs += parsed.toolInputStreamMs; meta.latency!.toolInputStreams++;
+      lat.toolInputStreamMs += parsed.toolInputStreamMs; lat.toolInputStreams++;
     }
 
     // Tool calls: every line carries a different content block, so inspect all lines.
@@ -443,5 +462,6 @@ export async function parseFile(entry: ScanEntry): Promise<{ turns: TurnRecord[]
   for (const t of turns) if (t.messageId) t.toolUseCount = toolUseByMsg.get(t.messageId) ?? 0;
   meta.mcpTools = [...mcpToolSet];
   meta.reportedCost = [...costBySegment.values()].reduce<ReportedCost | null>((acc, r) => addReportedCost(acc, r), null);
+  lat.toolExecWallMs = unionMs(toolExecIntervals);
   return { turns, meta };
 }

@@ -1,5 +1,5 @@
 import { estimateCacheMissCost, getModelPricing } from "./cost.js";
-import type { TurnRecord, SessionRecord } from "./types.js";
+import type { TurnRecord, SessionRecord, LatencyPart } from "./types.js";
 
 // Inter-turn gaps longer than this are treated as session breaks (user stepped away),
 // not response latency, and excluded from cadence stats.
@@ -80,18 +80,34 @@ export interface ThinkingDropSummary {
   topSessions: Array<{ sessionId: string; projectName: string; events: number; estWasteCost: number }>;
 }
 
-export interface LatencySummary {
+export interface LatencyThread {
   thinkingMs: number;
   toolInputStreamMs: number;
+  // Summed per call (parallel calls overlap).
   toolExecMs: number;
+  // Wall-clock union of tool-call intervals (parallel calls counted once).
+  toolExecWallMs: number;
   toolExecCount: number;
   toolExecIgnored: number;
+}
+
+export interface LatencySummary {
+  // Sessions with system/turn_duration records; only these feed main-thread totals and shares.
+  coveredSessions: number;
+  // Sessions with main-thread latency data but no turn_duration records (excluded from shares).
+  uncoveredSessions: number;
+  // Sum of main-thread per-prompt wall time (turn_duration) over covered sessions.
   turnWallMs: number;
+  // Main thread, covered sessions only.
+  main: LatencyThread;
+  // Subagent files across all sessions. Runs in parallel with the main thread, so not part of shares.
+  subagent: LatencyThread;
   reported: { sessions: number; apiMs: number; toolMs: number; wallMs: number };
-  // Each component as % of turnWallMs (0 when there is no turn wall time).
+  // Main-thread components as % of turnWallMs (toolExec uses the wall-clock union). 0 without wall time.
   shares: { thinking: number; toolInputStream: number; toolExec: number };
+  // Summed per-call execution time across main + subagents (overlapping, not wall time).
   byTool: Array<{ tool: string; count: number; totalMs: number; avgMs: number; maxMs: number }>;
-  topSessions: Array<{ sessionId: string; projectName: string; thinkingMs: number; toolExecMs: number; turnWallMs: number }>;
+  topSessions: Array<{ sessionId: string; projectName: string; thinkingMs: number; toolExecWallMs: number; subagentToolExecMs: number; turnWallMs: number }>;
 }
 
 export interface EfficiencyInsights {
@@ -328,8 +344,14 @@ export function buildEfficiencyInsights(
   }
 
   // ── Latency breakdown ────────────────────────────────────────────────────────
+  const emptyThread = (): LatencyThread => ({ thinkingMs: 0, toolInputStreamMs: 0, toolExecMs: 0, toolExecWallMs: 0, toolExecCount: 0, toolExecIgnored: 0 });
+  const addThread = (t: LatencyThread, p: LatencyPart) => {
+    t.thinkingMs += p.thinkingMs; t.toolInputStreamMs += p.toolInputStreamMs;
+    t.toolExecMs += p.toolExecMs; t.toolExecWallMs += p.toolExecWallMs ?? 0;
+    t.toolExecCount += p.toolExecCount; t.toolExecIgnored += p.toolExecIgnored;
+  };
   const latency: LatencySummary = {
-    thinkingMs: 0, toolInputStreamMs: 0, toolExecMs: 0, toolExecCount: 0, toolExecIgnored: 0, turnWallMs: 0,
+    coveredSessions: 0, uncoveredSessions: 0, turnWallMs: 0, main: emptyThread(), subagent: emptyThread(),
     reported: { sessions: 0, apiMs: 0, toolMs: 0, wallMs: 0 },
     shares: { thinking: 0, toolInputStream: 0, toolExec: 0 }, byTool: [], topSessions: [],
   };
@@ -337,26 +359,34 @@ export function buildEfficiencyInsights(
     const toolAgg = new Map<string, { count: number; totalMs: number; maxMs: number }>();
     const rows: LatencySummary["topSessions"] = [];
     for (const s of sessions) {
-      const l = s.meta.latency;
-      const wall = (s.meta.turnDurationsMs ?? []).reduce((x, y) => x + y, 0);
-      latency.turnWallMs += wall;
       const rc = s.meta.reportedCost;
       if (rc) {
         latency.reported.sessions++;
         latency.reported.apiMs += rc.apiDurationMs; latency.reported.toolMs += rc.toolDurationMs; latency.reported.wallMs += rc.wallDurationMs;
       }
-      if (!l) continue;
-      latency.thinkingMs += l.thinkingMs; latency.toolInputStreamMs += l.toolInputStreamMs;
-      latency.toolExecMs += l.toolExecMs; latency.toolExecCount += l.toolExecCount; latency.toolExecIgnored += l.toolExecIgnored;
-      for (const [tool, v] of Object.entries(l.toolExecByTool ?? {})) {
-        const t = toolAgg.get(tool) ?? { count: 0, totalMs: 0, maxMs: 0 };
-        t.count += v.count; t.totalMs += v.totalMs; t.maxMs = Math.max(t.maxMs, v.maxMs);
-        toolAgg.set(tool, t);
+      const l = s.meta.latency;
+      if (!l?.main || !l?.subagent) continue;
+      addThread(latency.subagent, l.subagent);
+      for (const part of [l.main, l.subagent]) {
+        for (const [tool, v] of Object.entries(part.toolExecByTool ?? {})) {
+          const t = toolAgg.get(tool) ?? { count: 0, totalMs: 0, maxMs: 0 };
+          t.count += v.count; t.totalMs += v.totalMs; t.maxMs = Math.max(t.maxMs, v.maxMs);
+          toolAgg.set(tool, t);
+        }
       }
-      if (wall > 0) rows.push({ sessionId: s.sessionId, projectName: s.projectName, thinkingMs: l.thinkingMs, toolExecMs: l.toolExecMs, turnWallMs: wall });
+      // Shares need a denominator: sessions without turn_duration records stay out of main totals.
+      const wall = (s.meta.turnDurationsMs ?? []).reduce((x, y) => x + y, 0);
+      if (wall <= 0) {
+        if (l.main.thinkingMs > 0 || l.main.toolInputStreamMs > 0 || l.main.toolExecCount > 0) latency.uncoveredSessions++;
+        continue;
+      }
+      latency.coveredSessions++;
+      latency.turnWallMs += wall;
+      addThread(latency.main, l.main);
+      rows.push({ sessionId: s.sessionId, projectName: s.projectName, thinkingMs: l.main.thinkingMs, toolExecWallMs: l.main.toolExecWallMs ?? 0, subagentToolExecMs: l.subagent.toolExecWallMs ?? 0, turnWallMs: wall });
     }
     const pct = (ms: number) => latency.turnWallMs > 0 ? (ms / latency.turnWallMs) * 100 : 0;
-    latency.shares = { thinking: pct(latency.thinkingMs), toolInputStream: pct(latency.toolInputStreamMs), toolExec: pct(latency.toolExecMs) };
+    latency.shares = { thinking: pct(latency.main.thinkingMs), toolInputStream: pct(latency.main.toolInputStreamMs), toolExec: pct(latency.main.toolExecWallMs) };
     latency.byTool = [...toolAgg.entries()].map(([tool, v]) => ({ tool, count: v.count, totalMs: v.totalMs, avgMs: v.count ? v.totalMs / v.count : 0, maxMs: v.maxMs }))
       .sort((a, b) => b.totalMs - a.totalMs).slice(0, 15);
     latency.topSessions = rows.sort((a, b) => b.turnWallMs - a.turnWallMs).slice(0, 10);
