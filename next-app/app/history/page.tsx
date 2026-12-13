@@ -9,7 +9,7 @@ import s from "@/components/history/HistoryView.module.css";
 
 interface Hit {
   ts: number; project: string; projectKey: string; projectName: string; text: string;
-  sessionId?: string; promptId?: string; promptCost?: number; matchRanges: Array<[number, number]>;
+  sessionId?: string; promptId?: string; promptCost?: number; origin?: string; matchRanges: Array<[number, number]>;
 }
 interface Result { hits: Hit[]; total: number; truncated?: boolean; error?: string }
 
@@ -21,11 +21,12 @@ function fmtCost(n: number): string {
   return `$${n.toFixed(2)}`;
 }
 
-/** The history API carries no origin; infer the obvious non-human ones from the text. */
-function originOf(text: string): { label: string; tone: BadgeTone } {
-  if (/^\s*<task-notification/.test(text)) return { label: "task_notification", tone: "accent" };
-  if (/^\s*scheduled\b/i.test(text)) return { label: "scheduled", tone: "warn" };
-  return { label: "human", tone: "neutral" };
+/** Origin of the linked prompt (from the session timeline); unlinked hits fall back to the one reliable text marker. */
+function originOf(h: Hit): { label: string; tone: BadgeTone } {
+  const o = h.origin ?? (/^\s*<task-notification/.test(h.text) ? "task_notification" : "human");
+  if (o === "human") return { label: "human", tone: "neutral" };
+  if (o === "scheduled") return { label: o, tone: "warn" };
+  return { label: o, tone: "accent" };
 }
 
 function Highlighted({ text, ranges }: { text: string; ranges: Array<[number, number]> }) {
@@ -131,7 +132,7 @@ export default function HistoryPage() {
                 <div key={dayKey(g.ts)}>
                   <div className={s.dayHead}><span>{dayLabel(g.ts)}</span><span>{g.hits.length} prompt{g.hits.length === 1 ? "" : "s"}</span></div>
                   {g.hits.map((h, i) => {
-                    const o = originOf(h.text);
+                    const o = originOf(h);
                     return (
                       <div key={`${h.ts}-${i}`} className={s.row}>
                         <span className={s.time}>{new Date(h.ts).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" })}</span>

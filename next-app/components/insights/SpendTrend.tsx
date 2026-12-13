@@ -22,9 +22,9 @@ export function SpendTrend({ data, error }: SliceProps<GlobalSummary>) {
           const last7 = sum(0, 7), prev7 = sum(7, 7);
           const wow = prev7 > 0 ? ((last7 - prev7) / prev7) * 100 : null;
           const dt = new Date();
-          const daysInMonth = new Date(dt.getFullYear(), dt.getMonth() + 1, 0).getDate();
+          const daysInMonth = new Date(Date.UTC(dt.getUTCFullYear(), dt.getUTCMonth() + 1, 0)).getUTCDate();
           const monthSoFar = d.dailyStats.filter((x) => x.date.startsWith(dt.toISOString().slice(0, 7))).reduce((a, x) => a + x.cost, 0);
-          const projected = (monthSoFar / Math.max(1, dt.getDate())) * daysInMonth;
+          const projected = (monthSoFar / Math.max(1, dt.getUTCDate())) * daysInMonth;
           return (
             <>
               <TrendSpark label="Daily spend, last 30 days" values={values} captions={[shortDate(days[0]!), `~${fmtCost(values.reduce((a, v) => a + v, 0) / 30)}/day avg`, shortDate(days[29]!)]} />

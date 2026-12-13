@@ -1,0 +1,91 @@
+.banner {
+  background: color-mix(in srgb, var(--warn) 12%, var(--bg));
+  border-bottom: 1px solid color-mix(in srgb, var(--warn) 40%, transparent);
+  padding: 16px 24px;
+}
+
+.inner {
+  display: flex;
+  gap: 12px;
+  max-width: 860px;
+  margin: 0 auto;
+}
+
+.icon {
+  font-size: 18px;
+  line-height: 1.4;
+  flex-shrink: 0;
+  color: var(--warn);
+}
+
+.body { flex: 1; }
+
+.title {
+  font-weight: 600;
+  margin: 0 0 4px;
+  font-size: 14px;
+}
+
+.desc, .hint {
+  margin: 0 0 8px;
+  font-size: 13px;
+  color: var(--text2);
+  line-height: 1.5;
+}
+
+.hint {
+  font-family: monospace;
+  font-size: 12px;
+}
+
+.form {
+  display: flex;
+  gap: 8px;
+  margin-top: 8px;
+}
+
+.input {
+  flex: 1;
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 0 10px;
+  height: 34px;
+  font-size: 13px;
+  color: var(--text);
+  font-family: monospace;
+  min-width: 0;
+}
+
+.input:focus {
+  outline: none;
+  border-color: var(--accent);
+}
+
+.error {
+  margin: 6px 0 0;
+  font-size: 13px;
+  color: var(--bad);
+}
+
+.btn {
+  background: var(--accent);
+  border: none;
+  color: var(--on-accent);
+  padding: 0 16px;
+  height: 34px;
+  border-radius: 8px;
+  cursor: pointer;
+  font-size: 13px;
+  display: inline-flex;
+  align-items: center;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.btn:hover { filter: brightness(1.1); }
+.btn:disabled { opacity: 0.5; cursor: not-allowed; }
+
+@media (max-width: 700px) {
+  .form { flex-direction: column; }
+}

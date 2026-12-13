@@ -8,7 +8,8 @@ import s from "./RefreshControl.module.css";
 
 type Interval = 0 | 120 | 300 | 600;
 const AUTO_KEY = "claude-auto-refresh";
-let lastScan = Date.now();
+/** Time of the last successful refresh in this tab; null until one happens (the cache was warmed on first load). */
+let lastScan: number | null = null;
 
 function ago(ms: number): string {
   const sec = Math.max(0, Math.round(ms / 1000));
@@ -26,6 +27,7 @@ export function RefreshControl() {
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState(false);
   const [now, setNow] = useState(() => Date.now());
+  const [failed, setFailed] = useState(false);
   const [auto, setAuto] = useState<Interval>(0);
   const ref = useRef<HTMLDivElement>(null);
 
@@ -39,10 +41,15 @@ export function RefreshControl() {
   const refresh = useCallback(async () => {
     setBusy(true);
     try {
-      await fetch("/api/refresh", { method: "POST" });
-      lastScan = Date.now();
-      setNow(lastScan);
+      const res = await fetch("/api/refresh", { method: "POST" });
+      if (!res.ok) throw new Error(String(res.status));
+      const body = (await res.json().catch(() => ({}))) as { scannedAt?: number };
+      lastScan = typeof body.scannedAt === "number" ? body.scannedAt : Date.now();
+      setNow(Date.now());
+      setFailed(false);
       notifyRefreshed();
+    } catch {
+      setFailed(true);
     } finally {
       setBusy(false);
     }
@@ -70,7 +77,9 @@ export function RefreshControl() {
 
   return (
     <div className={s.wrap} ref={ref}>
-      <span className={s.ago} suppressHydrationWarning>scanned {ago(now - lastScan)}{auto ? ` · auto ${auto / 60}m` : ""}</span>
+      <span className={s.ago} suppressHydrationWarning role={failed ? "alert" : undefined}>
+        {failed ? "Refresh failed · " : ""}{lastScan === null ? "not refreshed this session" : `scanned ${ago(now - lastScan)}`}{auto ? ` · auto ${auto / 60}m` : ""}
+      </span>
       <span className={s.split}>
         <button type="button" className={s.primary} onClick={refresh} disabled={busy}>{busy ? "Refreshing…" : "Refresh"}</button>
         <button type="button" className={s.more} onClick={() => setOpen((v) => !v)} aria-expanded={open} aria-label="Refresh and pricing settings" title="Refresh and pricing settings">

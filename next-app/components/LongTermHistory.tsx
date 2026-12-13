@@ -3,8 +3,30 @@
 import { useEffect, useState } from "react";
 import { api, fmtCost, fmtTokens } from "@/lib/api";
 import type { LongTermHistory as History } from "@/lib/types";
+import { Card, DataTable, type Column } from "@/components/ui";
+import s from "./LongTermHistory.module.css";
 
 const SRC_LABEL = { "stats-cache": "stats cache", jsonl: "JSONL", both: "both" } as const;
+
+type Month = History["months"][number];
+type Day = History["days"][number];
+
+const monthCols: Column<Month>[] = [
+  { key: "month", header: "Month", render: (m) => m.month },
+  { key: "tokens", header: "Tokens (in+out)", numeric: true, render: (m) => fmtTokens(m.tokens) },
+  { key: "cost", header: "Cost (JSONL days)", numeric: true, strong: true, render: (m) => (m.cost > 0 ? fmtCost(m.cost) : "—") },
+  { key: "days", header: "Days", numeric: true, render: (m) => m.days },
+  { key: "stats", header: "Stats-cache only", numeric: true, render: (m) => m.statsOnlyDays || "—" },
+];
+
+const dayCols: Column<Day>[] = [
+  { key: "date", header: "Date", render: (d) => d.date },
+  { key: "src", header: "Source", render: (d) => SRC_LABEL[d.source] },
+  { key: "tokens", header: "Tokens", numeric: true, render: (d) => fmtTokens(d.tokens) },
+  { key: "cost", header: "Cost", numeric: true, strong: true, render: (d) => (d.cost !== undefined ? fmtCost(d.cost) : "—") },
+  { key: "msgs", header: "Messages", numeric: true, render: (d) => d.messageCount ?? "—" },
+  { key: "sess", header: "Sessions", numeric: true, render: (d) => d.sessionCount ?? "—" },
+];
 
 export function LongTermHistory() {
   const [h, setH] = useState<History | null>(null);
@@ -12,43 +34,16 @@ export function LongTermHistory() {
   if (!h || !h.available || h.days.length === 0) return null;
 
   return (
-    <section className="card" style={{ marginBottom: 16 }}>
-      <h2>Long-term History</h2>
-      <p className="muted" style={{ fontSize: 12 }}>
+    <Card title="Long-term history">
+      <p className={s.note}>
         {h.firstDate} to {h.lastDate} · {h.statsOnlyDays} days only in Claude Code&apos;s stats cache (older than JSONL logs),
         {" "}{h.bothDays} in both, {h.jsonlOnlyDays} JSONL only. Stats-cache days have tokens and activity but no cost.
       </p>
-      <table className="table">
-        <thead>
-          <tr><th>Month</th><th>Tokens (in+out)</th><th>Cost (JSONL days)</th><th>Days</th><th>Stats-cache only</th></tr>
-        </thead>
-        <tbody>
-          {h.months.map((m) => (
-            <tr key={m.month}>
-              <td>{m.month}</td>
-              <td>{fmtTokens(m.tokens)}</td>
-              <td>{m.cost > 0 ? fmtCost(m.cost) : "—"}</td>
-              <td>{m.days}</td>
-              <td>{m.statsOnlyDays || "—"}</td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
-      <details style={{ marginTop: 8 }}>
+      <DataTable caption="Monthly token history" columns={monthCols} rows={h.months} rowKey={(m) => m.month} />
+      <details className={s.details}>
         <summary>Daily rows</summary>
-        <table className="table">
-          <thead><tr><th>Date</th><th>Source</th><th>Tokens</th><th>Cost</th><th>Messages</th><th>Sessions</th></tr></thead>
-          <tbody>
-            {[...h.days].reverse().map((d) => (
-              <tr key={d.date}>
-                <td>{d.date}</td><td>{SRC_LABEL[d.source]}</td><td>{fmtTokens(d.tokens)}</td>
-                <td>{d.cost !== undefined ? fmtCost(d.cost) : "—"}</td>
-                <td>{d.messageCount ?? "—"}</td><td>{d.sessionCount ?? "—"}</td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
+        <DataTable caption="Daily token history" columns={dayCols} rows={[...h.days].reverse()} rowKey={(d) => d.date} />
       </details>
-    </section>
+    </Card>
   );
 }

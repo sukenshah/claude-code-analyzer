@@ -60,7 +60,7 @@ export function SpendReport() {
             <KpiCard label="Total spend" value={kv(total, fmtCost, effErr)} sub={ks(eff, (d) => `${d.prompts.count.toLocaleString()} prompts in range`)} />
             <KpiCard label="Median cost per prompt" value={kv(eff, (d) => fmtCost(d.prompts.medianCost), effErr)} sub={ks(eff, (d) => `p90 ${fmtCost(d.prompts.p90Cost)} · max ${fmtCost(d.prompts.maxCost)}`)} href="/spend?tab=prompts" />
             <KpiCard label="Cache-miss waste" value={kv(eff, (d) => fmtCost(d.cacheMiss.estWastedCost), effErr)} tone={eff && eff.cacheMiss.estWastedCost >= 1 ? "warn" : "neutral"} sub={ks(eff, (d) => `${d.cacheMiss.turnsAffected.toLocaleString()} turns · ${fmtTokens(d.cacheMiss.totalMissTokens)} tokens`)} href="/spend?tab=cache" />
-            <KpiCard label="Drift vs Claude Code" value={kv(recon.data, (d) => (d.sessionsCompared > 0 ? fmtDelta(d.deltaPct) : "n/a"), recon.error)} tone={driftWarn ? "warn" : "neutral"} sub={ks(recon.data, (d) => (d.sessionsCompared > 0 ? `${fmtCost(d.computedCost)} computed vs ${fmtCost(d.reportedCost)} reported` : "No cost reports yet"))} href="/spend?tab=reconciliation" />
+            <KpiCard label="Drift vs Claude Code (all time)" value={kv(recon.data, (d) => (d.sessionsCompared > 0 ? fmtDelta(d.deltaPct) : "n/a"), recon.error)} tone={driftWarn ? "warn" : "neutral"} sub={ks(recon.data, (d) => (d.sessionsCompared > 0 ? `${fmtCost(d.computedCost)} computed vs ${fmtCost(d.reportedCost)} reported` : "No cost reports yet"))} href="/spend?tab=reconciliation" />
           </KpiRow>
           <Grid>
             <ModelCostSimulator data={summary.data} error={summary.error} />
@@ -112,7 +112,7 @@ export function SpendReport() {
       {tab === "reconciliation" && (
         <>
           <KpiRow>
-            <KpiCard label="Drift (computed vs reported)" value={kv(recon.data, (d) => (d.sessionsCompared > 0 ? fmtDelta(d.deltaPct) : "n/a"), recon.error)} tone={driftWarn ? "warn" : "neutral"} sub={ks(recon.data, (d) => `${fmtCost(d.computedCost)} vs ${fmtCost(d.reportedCost)}`)} />
+            <KpiCard label="Drift (all time)" value={kv(recon.data, (d) => (d.sessionsCompared > 0 ? fmtDelta(d.deltaPct) : "n/a"), recon.error)} tone={driftWarn ? "warn" : "neutral"} sub={ks(recon.data, (d) => `${fmtCost(d.computedCost)} vs ${fmtCost(d.reportedCost)}`)} />
             <KpiCard label="Sessions compared" value={kv(recon.data, (d) => d.sessionsCompared.toLocaleString(), recon.error)} sub={ks(recon.data, (d) => `${d.sessionsWithoutReport.toLocaleString()} without a report`)} />
             <KpiCard label="Drifting sessions" value={kv(recon.data, (d) => d.driftingSessions.length.toLocaleString(), recon.error)} tone={recon.data && recon.data.driftingSessions.length > 0 ? "warn" : "neutral"} sub={ks(recon.data, (d) => `over ${d.driftThresholdPct}% drift`)} />
             <KpiCard label="Not yet reported" value={kv(recon.data, (d) => fmtCost(d.unreportedTailCost), recon.error)} sub="Turns after the last report, excluded" />

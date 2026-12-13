@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import { api } from "@/lib/api";
 import type { AppConfig } from "@/lib/types";
+import s from "./ConfigBanner.module.css";
 
 export function ConfigBanner({ onConfigured }: { onConfigured: () => void }) {
   const [config, setConfig] = useState<AppConfig | null>(null);
@@ -43,31 +44,31 @@ export function ConfigBanner({ onConfigured }: { onConfigured: () => void }) {
     : null;
 
   return (
-    <div className="config-banner">
-      <div className="config-banner-inner">
-        <div className="config-banner-icon">⚠</div>
-        <div className="config-banner-body">
-          <p className="config-banner-title">Claude Code session data not found</p>
-          <p className="config-banner-desc">
+    <div className={s.banner}>
+      <div className={s.inner}>
+        <div className={s.icon}>⚠</div>
+        <div className={s.body}>
+          <p className={s.title}>Claude Code session data not found</p>
+          <p className={s.desc}>
             No session files were detected in the default location(s). Enter the path to your{" "}
             <code>.claude/projects</code> directory, or set the{" "}
             <code>CLAUDE_DATA_DIR</code> environment variable before starting the server.
           </p>
-          {platformHint && <p className="config-banner-hint">{platformHint}</p>}
-          <form className="config-banner-form" onSubmit={handleSave}>
+          {platformHint && <p className={s.hint}>{platformHint}</p>}
+          <form className={s.form} onSubmit={handleSave}>
             <input
-              className="config-banner-input"
+              className={s.input}
               type="text"
               value={inputPath}
               onChange={(e) => setInputPath(e.target.value)}
               placeholder="/path/to/.claude/projects"
               spellCheck={false}
             />
-            <button className="btn-primary" type="submit" disabled={saving || !inputPath.trim()}>
+            <button className={s.btn} type="submit" disabled={saving || !inputPath.trim()}>
               {saving ? "Saving…" : "Save"}
             </button>
           </form>
-          {error && <p className="config-banner-error">{error}</p>}
+          {error && <p className={s.error}>{error}</p>}
         </div>
       </div>
     </div>

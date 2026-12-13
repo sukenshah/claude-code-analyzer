@@ -109,6 +109,9 @@ export interface FileChurnEntry { path: string; edits: number; prompts: string[]
 
 export interface PermissionModeChange { ts: string; mode: string; source: string }
 
+/** One UTC day of a session's usage. */
+export interface SessionDaily { cost: number; input: number; output: number; cacheCreate: number; cacheRead: number }
+
 export interface SessionSummary {
   sessionId: string;
   projectKey: string;
@@ -121,6 +124,8 @@ export interface SessionSummary {
   hasSubagents: boolean;
   subagentCount: number;
   meta: SessionMeta;
+  /** Usage by UTC date (YYYY-MM-DD); present on /api/projects/<key> sessions. */
+  daily?: Record<string, SessionDaily>;
 }
 
 export interface SubagentInfo {
@@ -170,6 +175,7 @@ export interface SessionDetail extends Omit<SessionSummary, "turnCount"> {
   subagents?: SubagentInfo[];
   // Null when the session has no cost-state records.
   reconciliation?: SessionReconciliation | null;
+  driftThresholdPct?: number;
 }
 
 export interface ClaudeMdFile {

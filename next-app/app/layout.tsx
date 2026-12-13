@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import { Suspense } from "react";
 import { Inter } from "next/font/google";
 import "./globals.css";
+import { PageFallback } from "@/components/PageFallback";
 import { ClientLayout } from "@/components/ClientLayout";
 
 export const metadata: Metadata = {
@@ -24,7 +25,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
       <body>
         <ClientLayout>
           {/* Pages read URL params (useFilters/useActiveTab) and need a Suspense boundary. */}
-          <Suspense fallback={null}>{children}</Suspense>
+          <Suspense fallback={<PageFallback />}>{children}</Suspense>
         </ClientLayout>
       </body>
     </html>

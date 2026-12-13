@@ -70,7 +70,7 @@ export function ProjectPage() {
       key: "session", header: "Session",
       render: (x) => (
         <>
-          <Link href={`/session/${x.sessionId}`} className={s.link}>{x.meta.aiTitle ?? x.sessionId.slice(0, 8) + "…"}</Link>
+          <Link href={`/session/${encodeURIComponent(x.sessionId)}`} className={s.link}>{x.meta.aiTitle ?? x.sessionId.slice(0, 8) + "…"}</Link>
           <div className={s.badges}>
             {x.meta.entrypoint && <Badge>{x.meta.entrypoint.replace("claude-", "")}</Badge>}
             {x.meta.gitBranch && x.meta.gitBranch !== "HEAD" && <Badge mono>{x.meta.gitBranch}</Badge>}

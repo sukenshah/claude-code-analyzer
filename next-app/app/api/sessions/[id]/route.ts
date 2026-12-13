@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { reconcileSession } from "@claude-analyzer/analyzer";
+import { reconcileSession, DEFAULT_DRIFT_THRESHOLD_PCT } from "@claude-analyzer/analyzer";
 import { ensureLoaded } from "@/lib/server/cache";
 
 export async function GET(
@@ -17,6 +17,7 @@ export async function GET(
       ...session,
       subagents: result.subagents.filter((s) => s.sessionId === id),
       reconciliation: reconcileSession(session),
+      driftThresholdPct: DEFAULT_DRIFT_THRESHOLD_PCT,
     });
   } catch (e) {
     return NextResponse.json({ error: String(e) }, { status: 500 });

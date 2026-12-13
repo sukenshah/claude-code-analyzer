@@ -168,7 +168,7 @@ export function SessionPage() {
   const rec = session.reconciliation ?? null;
   const m = session.meta;
   const durMs = Date.parse(session.lastTimestamp) - Date.parse(session.firstTimestamp);
-  const driftWarn = rec ? Math.abs(rec.deltaPct) > 5 : false;
+  const driftWarn = rec ? Math.abs(rec.deltaPct) > (session.driftThresholdPct ?? 5) : false;
   const mcpCalls = Object.entries(m.mcpToolCalls ?? {}).sort((a, b) => b[1] - a[1]);
 
   return (

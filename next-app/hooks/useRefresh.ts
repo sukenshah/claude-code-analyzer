@@ -1,11 +1,18 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 const EVENT = "analyzer:refreshed";
+let refreshGeneration = 0;
+
+/** Module-level count of completed refreshes; use to key shared caches. */
+export function getRefreshGeneration(): number {
+  return refreshGeneration;
+}
 
 /** Tell every mounted view that the cache was re-scanned (called by RefreshControl). */
 export function notifyRefreshed(): void {
+  refreshGeneration++;
   window.dispatchEvent(new Event(EVENT));
 }
 
@@ -28,10 +35,14 @@ export function useRefreshKey(): number {
 export function useApi<T>(url: string | null): { data: T | null; error: string | null; loading: boolean } {
   const refreshKey = useRefreshKey();
   const [state, setState] = useState<{ data: T | null; error: string | null; loading: boolean }>({ data: null, error: null, loading: true });
+  const lastUrl = useRef(url);
   useEffect(() => {
     if (!url) return;
     let alive = true;
-    setState((s) => ({ ...s, loading: true }));
+    // Keep stale data across refresh bumps, but drop it when the url (filters) changed.
+    const urlChanged = lastUrl.current !== url;
+    lastUrl.current = url;
+    setState((s) => (urlChanged ? { data: null, error: null, loading: true } : { ...s, loading: true }));
     fetch(url)
       .then(async (r) => {
         if (!r.ok) throw new Error(`${r.status} ${r.statusText}`);

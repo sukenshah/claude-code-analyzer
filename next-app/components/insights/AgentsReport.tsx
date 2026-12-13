@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { KpiCard, KpiRow, PageHeader, Tabs, useActiveTab, type TabDef } from "@/components/ui";
+import { Card, Grid, KpiCard, KpiRow, PageHeader, Tabs, useActiveTab, type TabDef } from "@/components/ui";
 import type { SubagentAnalytics as Subagents, BackgroundAnalytics as Background, SkillAnalytics as Skills } from "@claude-analyzer/analyzer";
 import { withFilters } from "@/hooks/useFilters";
 import { useApi } from "@/hooks/useRefresh";
@@ -50,6 +50,25 @@ export function AgentsReport() {
           </KpiRow>
           <SubagentVsMain data={eff?.subagentShare} error={effErr} />
           <SubagentAnalytics data={subs.data} error={subs.error} />
+          <Grid>
+            <Card span={6} title="Background tasks" meta={<Link className={s.link} href="/agents?tab=background">Open tab &rarr;</Link>}>
+              {bg.error ? <p className={s.note}>Could not load background tasks.</p> : (
+                <dl className={s.kv}>
+                  <dt>Tasks</dt><dd>{kv(bg.data, (d) => d.totalTasks.toLocaleString())}</dd>
+                  <dt>Success rate</dt><dd>{kv(bg.data, (d) => (d.successRate != null ? `${(d.successRate * 100).toFixed(0)}%` : "n/a"))}</dd>
+                  <dt>Scheduled fires</dt><dd>{kv(bg.data, (d) => d.totalFires.toLocaleString())}</dd>
+                </dl>
+              )}
+            </Card>
+            <Card span={6} title="Hooks" meta={<Link className={s.link} href="/agents?tab=hooks">Open tab &rarr;</Link>}>
+              {effErr ? <p className={s.note}>Could not load hook stats.</p> : (
+                <dl className={s.kv}>
+                  <dt>Invocations</dt><dd>{kv(eff, (d) => d.hooks.totalInvocations.toLocaleString())}</dd>
+                  <dt>Failures</dt><dd>{kv(eff, (d) => d.hooks.totalErrors.toLocaleString())}</dd>
+                </dl>
+              )}
+            </Card>
+          </Grid>
         </>
       )}
 

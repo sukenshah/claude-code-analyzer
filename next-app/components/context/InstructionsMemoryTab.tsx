@@ -5,7 +5,8 @@ import Link from "next/link";
 import { api, fmtTokens } from "@/lib/api";
 import type { InstructionLoadAnalytics, ProjectInstructionLoads, ProjectMemory } from "@/lib/types";
 import { Card, DataTable, EmptyState, Grid, KpiCard, KpiRow, ShareBar, Skeleton, type Column } from "@/components/ui";
-import { useApi } from "@/hooks/useRefresh";
+import { useApi, useRefreshKey } from "@/hooks/useRefresh";
+import { useFilters } from "@/hooks/useFilters";
 import { useProjects } from "@/hooks/useProjects";
 import { Loadable } from "../insights/Loadable";
 import { kv, ks } from "../insights/kpi";
@@ -17,6 +18,8 @@ const bars = (m: Record<string, number>) => Object.entries(m).sort((a, b) => b[1
 
 /** /context, Instructions & memory tab: logged instruction loads (all projects) and auto-memory for one chosen project. */
 export function InstructionsMemoryTab() {
+  const f = useFilters();
+  const refreshKey = useRefreshKey();
   const loads = useApi<InstructionLoadAnalytics>("/api/instruction-loads");
   const projects = useProjects();
   const [chosen, setChosen] = useState<string | null>(null);
@@ -24,7 +27,7 @@ export function InstructionsMemoryTab() {
   const [memError, setMemError] = useState<string | null>(null);
 
   const withLogs = useMemo(() => (loads.data?.projects ?? []).filter((p) => p.hasLogs).sort((a, b) => b.avgSessionTokens - a.avgSessionTokens), [loads.data]);
-  const key = chosen ?? projects?.[0]?.projectKey ?? withLogs[0]?.projectKey ?? null;
+  const key = chosen ?? f.project ?? projects?.[0]?.projectKey ?? withLogs[0]?.projectKey ?? null;
   const selectedLoads = loads.data?.projects.find((p) => p.projectKey === key) ?? null;
 
   useEffect(() => {
@@ -34,7 +37,7 @@ export function InstructionsMemoryTab() {
     setMemError(null);
     api.projectMemory(key).then((m) => { if (alive) setMemory(m); }).catch((e) => { if (alive) setMemError(String(e)); });
     return () => { alive = false; };
-  }, [key]);
+  }, [key, refreshKey]);
 
   const t = loads.data?.totals;
   const avg = withLogs.length > 0 && t && t.sessionsWithLoads > 0

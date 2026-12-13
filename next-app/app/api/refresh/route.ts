@@ -6,6 +6,7 @@ export async function POST() {
     invalidateCache();
     const result = await ensureLoaded(true);
     return NextResponse.json({
+      scannedAt: Date.now(),
       newFilesScanned: result.newFilesScanned,
       projectCount: result.summary.projectCount,
       sessionCount: result.summary.sessionCount,
