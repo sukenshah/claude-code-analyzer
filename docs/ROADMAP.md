@@ -204,3 +204,6 @@ chosen direction. Starts after Phase 3, or earlier if you want new pages built i
 
 ### Log — 3.3 API request shape & routing
 - 2026-12-13: Shipped. `SessionMeta.apiRequests` aggregates `api-request` params (model, effort, thinking, betas, max_tokens, context edits) + `api-request-shape` (tools, tool/system chars); `api-request-route` is only provider/credential. No id join to turns — mismatch check pairs each request with the next response. MCP `get_api_request_stats`, efficiency card. Real data: 16.9K requests, ~23 tools and ~55K chars of tool definitions per request, 0 model mismatches.
+
+### Log — 4.1 UX audit / 4.2 Mockups
+- 2026-12-13: 4.1 done — `docs/UX_AUDIT.md` (page inventory, nav, hierarchy, visual system, pain points, proposed IA). 4.2: canvas "Usage analyzer UI redesign directions" (private artifact https://claude.ai/artifact/P3TwFgTJ55NbMbAmLj6dXk) with three Overview directions on the same IA and real aggregates (project names anonymised): A Ledger (light, grouped labelled sidebar, KPI cards, stacked daily spend, "needs attention"), B Console (dark, dense top-tab dev tool, mono numbers, hour heatmap, live sessions + alerts), C Story (findings-first, serif headline sentence, finding cards with actions). Waiting on a pick before mocking Session/Efficiency pages and 4.3.
