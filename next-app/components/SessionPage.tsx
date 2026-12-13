@@ -1,6 +1,7 @@
 "use client";
 
 import { Fragment, useEffect, useMemo, useState } from "react";
+import { safeHref } from "@/lib/url";
 import { useParams } from "next/navigation";
 import Link from "next/link";
 import { api, fmtCost, fmtTokens } from "@/lib/api";
@@ -298,7 +299,7 @@ export function SessionPage() {
                 const cost = session.turns.reduce((s, t) => s + (t.promptId && ids.has(t.promptId) ? t.cost.totalCost : 0), 0);
                 return (
                   <tr key={a.slug}>
-                    <td>{a.url ? <a href={a.url} target="_blank" rel="noreferrer">{a.title ?? a.slug}</a> : (a.title ?? <span className="mono">{a.slug}</span>)}</td>
+                    <td>{safeHref(a.url) ? <a href={safeHref(a.url)} target="_blank" rel="noreferrer">{a.title ?? a.slug}</a> : (a.title ?? <span className="mono">{a.slug}</span>)}</td>
                     <td>{a.versions}</td>
                     <td className="mono">{Object.entries(a.actions).map(([k, v]) => `${k}:${v}`).join(" ")}</td>
                     <td>{fmtCost(cost)}</td>

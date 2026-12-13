@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, useEffect } from "react";
+import { safeHref } from "@/lib/url";
 import Link from "next/link";
 
 interface SessionRow { sessionId: string; projectKey: string; projectName: string; versions: number; prompts: number; cost: number }
@@ -64,7 +65,7 @@ export function ArtifactAnalytics() {
               {data.artifacts.slice(0, 25).map((a) => (
                 <tr key={a.slug}>
                   <td>
-                    {a.url ? <a href={a.url} target="_blank" rel="noreferrer">{a.title ?? a.slug}</a> : (a.title ?? <span className="mono">{a.slug}</span>)}
+                    {safeHref(a.url) ? <a href={safeHref(a.url)} target="_blank" rel="noreferrer">{a.title ?? a.slug}</a> : (a.title ?? <span className="mono">{a.slug}</span>)}
                     {a.bySession[0] && (
                       <> · <Link href={`/session/${encodeURIComponent(a.bySession[0].sessionId)}`} className="project-link">session</Link></>
                     )}

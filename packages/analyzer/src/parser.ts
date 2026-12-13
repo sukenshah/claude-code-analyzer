@@ -116,6 +116,12 @@ export function unionMs(intervals: Array<[number, number]>): number {
 }
 
 // Timeline bounds: text is truncated and the list capped so session meta stays small.
+/** Keep a URL only if it parses as https: (artifact URLs come from tool output and could be crafted). */
+export function httpsOnly(u: string | undefined): string | undefined {
+  if (!u) return undefined;
+  try { return new URL(u).protocol === "https:" ? u : undefined; } catch { return undefined; }
+}
+
 export const TIMELINE_TEXT_MAX = 200;
 export const TIMELINE_RECAP_MAX = 800;
 export const TIMELINE_MAX_PROMPTS = 2000;
@@ -321,7 +327,7 @@ export async function parseFile(entry: ScanEntry): Promise<{ turns: TurnRecord[]
   const artifactTitles = new Map<string, string>();
   const addArtifact = (slug: string, action: string, ts: string, promptId: string | null, extra: { title?: string; url?: string }) => {
     artifactEntries.push({
-      slug, title: extra.title, url: extra.url, firstTs: ts, lastTs: ts,
+      slug, title: extra.title, url: httpsOnly(extra.url), firstTs: ts, lastTs: ts,
       versions: VERSIONING_ACTIONS.has(action) ? 1 : 0, actions: { [action]: 1 }, promptIds: promptId ? [promptId] : [],
     });
   };
