@@ -67,7 +67,7 @@ Show Claude Code's self-reported session cost next to our computed cost; flag dr
     origin-session link, issues list. MCP `get_memory_overview`. Graph is shown as in/out link chips, not a
     drawn graph (YAGNI until asked). UI checked by HTTP only.
   - 2026-12-13: real data — 49 memories across 6 projects; types seen beyond the documented four:
-    `learning`, `mistake`. No dead links. earth-maps-portal has two index files that disagree
+    `learning`, `mistake`. No dead links. acme-web has two index files that disagree
     (3 vs 6 entries). Index links to source files (not memories) are ignored, not flagged.
 
 ### 1.3 Thinking-drop & cache-break forensics
@@ -196,7 +196,7 @@ chosen direction. Starts after Phase 3, or earlier if you want new pages built i
 - 2026-12-13: Shipped. `SessionMeta.skills` (invocations from `Skill` tool_use + `invoked_skills` attachments, listing size), schema 10. `buildSkillAnalytics`, MCP `get_skill_analytics`, card on /efficiency. `invoked_skills` is a cumulative snapshot re-sent after compaction/resume — counted once per (session, skill) and only without a matching tool call. Skill cost = prompts that invoked it (overlaps across skills). Real data: 36 invocations, superpowers 32; listing ≈8.5K tokens/session (88 skills), 93 listed skills never invoked. Listing-overhead $ estimate is rough/high (counts subagent turns, which carry their own listings) — refine if it matters.
 
 ### Log — 2.3 Real CLAUDE.md load tracking
-- 2026-12-13: Shipped. `SessionMeta.instructionLoads` from `instructions` (files[] with type Project/AutoMem, reason compaction/session_start) and `nested_memory` attachments, schema 11. `buildInstructionLoadAnalytics`; actual-loads table on project page and Context Limit page; section in `get_context_limit_stats`. Real data: disk estimate overshoots (sums every CLAUDE.md within depth 4) — claude-code-analyzer −33%, earth-maps-portal −92%; maths-guru close (−7%). Caveat: per-session actual counts main-thread loads only.
+- 2026-12-13: Shipped. `SessionMeta.instructionLoads` from `instructions` (files[] with type Project/AutoMem, reason compaction/session_start) and `nested_memory` attachments, schema 11. `buildInstructionLoadAnalytics`; actual-loads table on project page and Context Limit page; section in `get_context_limit_stats`. Real data: disk estimate overshoots (sums every CLAUDE.md within depth 4) — claude-code-analyzer −33%, acme-web −92%; payments-api close (−7%). Caveat: per-session actual counts main-thread loads only.
 
 ### Log — 2.4 Artifact tracking
 - 2026-12-13: Shipped. `SessionMeta.artifacts` from successful `mcp__claude-artifacts__*` results (slug/url/version from result JSON), `Artifact` opens, `frame-link` with `frameUrl`, titles from `artifact-comment-monitor`; schema 12. `artifact-autoreact-ledger` ignored (watched, not produced). `buildArtifactAnalytics`, MCP `get_artifact_analytics`, card on /efficiency + per-session table. Real data: 5 artifacts, 31 versions, 13 prompts ≈$19.6. Caveat: prompt cost includes read-only touches; Claude Docs tools not tracked.

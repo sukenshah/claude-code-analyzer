@@ -111,7 +111,7 @@ export function registerTools(server: McpServer): void {
         "Get total token usage and cost breakdown for all Claude Code sessions. " +
         "Optionally filter to a specific project or time window.",
       inputSchema: {
-        project: z.string().optional().describe("Project name to filter (e.g. 'maths-guru'). Omit for all projects."),
+        project: z.string().optional().describe("Project name to filter (e.g. 'payments-api'). Omit for all projects."),
         days: z.number().optional().default(30).describe("Lookback window in days (default 30). Use 0 for all time."),
       },
     },
@@ -221,7 +221,7 @@ export function registerTools(server: McpServer): void {
     {
       description: "List sessions for a project with per-session cost and token counts.",
       inputSchema: {
-        project: z.string().describe("Project name (e.g. 'maths-guru')"),
+        project: z.string().describe("Project name (e.g. 'payments-api')"),
         sort_by: z.enum(["cost", "tokens", "date"]).optional().default("date"),
         limit: z.number().optional().default(20),
       },
