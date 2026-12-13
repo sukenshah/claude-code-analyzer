@@ -67,7 +67,8 @@ export function parseFrontmatter(text: string): { data: Record<string, Frontmatt
   const end = lines.findIndex((l, i) => i > 0 && l.trim() === "---");
   if (end === -1) return { data: {}, body: text };
 
-  const data: Record<string, FrontmatterValue> = {};
+  // Null-prototype objects: keys from a file can never reach Object.prototype.
+  const data: Record<string, FrontmatterValue> = Object.create(null);
   let parent: string | null = null;
   for (const line of lines.slice(1, end)) {
     if (!line.trim()) continue;
@@ -81,7 +82,7 @@ export function parseFrontmatter(text: string): { data: Record<string, Frontmatt
       (data[parent] as Record<string, string>)[key!.trim()] = value;
     } else if (!value) {
       parent = key!.trim();
-      data[parent] = {};
+      data[parent] = Object.create(null) as Record<string, string>;
     } else {
       parent = null;
       data[key!.trim()] = value;

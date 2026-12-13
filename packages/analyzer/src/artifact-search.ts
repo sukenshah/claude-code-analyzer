@@ -86,11 +86,28 @@ const WINDOW = 80;
 const MAX_SNIPPETS = 3;
 const FTS_LIMIT = 4000;
 
+/** Replace `<tag ...>` / `</tag>` with a space. Linear indexOf scan (a regex like /<[a-z][^>]*>/ is quadratic on "<a<a<a..."). */
+function stripTags(x: string): string {
+  const out: string[] = [];
+  let i = 0;
+  while (i < x.length) {
+    const lt = x.indexOf("<", i);
+    if (lt === -1) { out.push(x.slice(i)); break; }
+    out.push(x.slice(i, lt));
+    const n = x[lt + 1] === "/" ? lt + 2 : lt + 1;
+    if (!/[a-z]/i.test(x[n] ?? "")) { out.push("<"); i = lt + 1; continue; }
+    const gt = x.indexOf(">", n);
+    if (gt === -1) { out.push(x.slice(lt)); break; }
+    out.push(" "); i = gt + 1;
+  }
+  return out.join("");
+}
+
 /** Task-notification / agent-message prompts read as their summary (same rules as the UI's formatPromptText). */
 export function promptSearchText(text: string): string {
   const t = text.trimStart();
   const tag = (name: string) => new RegExp(`<${name}[^>]*>([\\s\\S]*?)</${name}>`, "i").exec(t)?.[1]?.trim();
-  const strip = (x: string) => x.replace(/<\/?[a-z][^>]*>/gi, " ").replace(/\s+/g, " ").trim();
+  const strip = (x: string) => stripTags(x).replace(/\s+/g, " ").trim();
   if (/^<task-notification/i.test(t)) {
     const status = tag("status"), summary = tag("summary");
     const head = status ? `Background task ${status}` : "Background task update";

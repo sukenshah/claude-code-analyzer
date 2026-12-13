@@ -263,3 +263,12 @@ describe("htmlToText hardening (code scanning #7, #10)", () => {
     expect(text.htmlToText("<scripts>keep</scripts>")).toBe("keep");
   });
 });
+
+describe("promptSearchText hardening (code scanning #11)", () => {
+  test("linear on many unclosed tags", () => {
+    const t0 = Date.now();
+    search.promptSearchText("<agent-message>" + "<a".repeat(200_000));
+    expect(Date.now() - t0).toBeLessThan(500);
+    expect(search.promptSearchText("<agent-message from=\"x\">hi <b>there</b> 1 < 2</agent-message>")).toBe("Agent message — hi there 1 < 2");
+  });
+});
