@@ -9,6 +9,7 @@
   },
   "dependencies": {
     "@claude-analyzer/analyzer": "*",
+    "isomorphic-dompurify": "^4.10.0",
     "marked": "^18.0.2",
     "next": "^15.5.29",
     "react": "^19.0.0",

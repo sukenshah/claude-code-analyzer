@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { join } from "path";
-import { marked } from "marked";
+import { renderMarkdown } from "@/lib/markdown";
 import { readProjectMemory, resolveClaudeProjectsDir } from "@claude-analyzer/analyzer";
 import type { ProjectMemory } from "@/lib/types";
 
@@ -25,8 +25,8 @@ export async function GET(
     const report = readProjectMemory(join(projectsDir, key));
     const body: ProjectMemory = {
       ...report,
-      indexes: report.indexes.map(({ content, ...i }) => ({ ...i, contentHtml: marked(content) as string })),
-      memories: report.memories.map(({ body, ...m }) => ({ ...m, bodyHtml: marked(body) as string })),
+      indexes: report.indexes.map(({ content, ...i }) => ({ ...i, contentHtml: renderMarkdown(content) })),
+      memories: report.memories.map(({ body, ...m }) => ({ ...m, bodyHtml: renderMarkdown(body) })),
     };
     return NextResponse.json(body);
   } catch (e) {

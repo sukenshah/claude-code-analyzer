@@ -148,6 +148,10 @@ chosen direction. Starts after Phase 3, or earlier if you want new pages built i
 |-----|------|--------|------|
 | F.1 | Verify `claude-fable-5-2` pricing against reported per-model cost | todo | 1.1 |
 | F.2 | Explain cache-write over-count vs reported (Opus/Sonnet +17–21%) | todo | 1.1 |
+| F.3 | Sanitise memory/MEMORY.md HTML (stored XSS via `marked` + `dangerouslySetInnerHTML`); same for info/plans pages | done | Phase 1 review — fixed: `next-app/lib/markdown.ts` renderMarkdown = marked + isomorphic-dompurify, server-side, used by memory route, info and plans pages |
+| F.4 | Latency shares: keep subagent time and overlapping/parallel tool time out of main-thread wall-time shares; skip sessions without turn_duration | todo | Phase 1 review |
+| F.5 | Reconciliation: per-segment coverage windows so crash gaps count as unreported tail, not drift (schema bump) | todo | Phase 1 review |
+| F.6 | Move session-page reconciliation math into the analyzer (`reconcileSession`) so all views agree | todo | Phase 1 review |
 
 ---
 

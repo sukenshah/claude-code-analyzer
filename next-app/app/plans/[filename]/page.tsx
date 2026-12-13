@@ -1,7 +1,7 @@
 import { readFileSync } from "fs";
 import { join } from "path";
 import { homedir } from "os";
-import { marked } from "marked";
+import { renderMarkdown } from "@/lib/markdown";
 import { Breadcrumb } from "@/components/Breadcrumb";
 
 export default async function PlanDetailPage({ params }: { params: Promise<{ filename: string }> }) {
@@ -12,7 +12,7 @@ export default async function PlanDetailPage({ params }: { params: Promise<{ fil
   let html = "";
   try {
     const raw = readFileSync(join(homedir(), ".claude", "plans", safe), "utf-8");
-    html = marked(raw) as string;
+    html = renderMarkdown(raw);
   } catch {
     html = "<p>Plan not found.</p>";
   }
