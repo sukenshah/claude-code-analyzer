@@ -39,7 +39,12 @@ export function mergeApiRequests(a: ApiRequestMeta = emptyApiRequests(), b: ApiR
 
 /** True when `actual` (response model id) is a different model from `requested` (params.model). Aliases/suffixes tolerated. */
 export function modelDiffers(requested: string, actual: string): boolean {
-  const norm = (m: string) => m.toLowerCase().replace(/\[.*\]$/, "").replace(/-\d{8}$/, "");
+  const norm = (m: string) => {
+    let x = m.toLowerCase();
+    const b = x.lastIndexOf("[");
+    if (b !== -1 && x.endsWith("]")) x = x.slice(0, b); // context tag, e.g. "[1m]"
+    return x.replace(/-\d{8}$/, "");
+  };
   const r = norm(requested), a = norm(actual);
   return !(r === a || a.startsWith(r) || r.startsWith(a));
 }

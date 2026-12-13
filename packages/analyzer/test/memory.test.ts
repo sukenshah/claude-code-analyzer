@@ -82,3 +82,13 @@ describe("readProjectMemory", () => {
     expect(r.issues.brokenIndexEntries).toEqual([{ index: "memory/MEMORY.md", target: "missing.md" }]);
   });
 });
+
+describe("parseFrontmatter prototype safety (code scanning #6)", () => {
+  test("ignores __proto__ / constructor / prototype keys", () => {
+    const { data } = parseFrontmatter(["---", "__proto__:", "  polluted: yes", "constructor: x", "name: ok", "meta:", "  prototype: y", "  type: user", "---", "body"].join("\n"));
+    expect(({} as Record<string, unknown>).polluted).toBeUndefined();
+    expect(data.name).toBe("ok");
+    expect(data.meta).toEqual({ type: "user" });
+    expect(Object.keys(data)).toEqual(["name", "meta"]);
+  });
+});

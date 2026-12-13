@@ -246,3 +246,20 @@ describe("published files indexed from disk", () => {
     } finally { delete process.env.CLAUDE_ANALYZER_ARTIFACT_DISK; }
   });
 });
+
+describe("htmlToText hardening (code scanning #7, #10)", () => {
+  test("stays fast on many unterminated comments, scripts and lone '<'", () => {
+    for (const bad of ["<!--".repeat(100_000), "<script".repeat(60_000), "<head".repeat(60_000), "<".repeat(400_000), "<a" + "-".repeat(400_000)]) {
+      const t0 = Date.now();
+      text.htmlToText(bad);
+      expect(Date.now() - t0).toBeLessThan(500);
+    }
+  });
+  test("keeps head title, drops scripts/comments, block tags become spaces", () => {
+    expect(text.htmlToText("<html><head><title>T</title><style>x{}</style></head><body><p>a</p><p>b</p><!-- c --><script>d</script>e<b>f</b></body>")).toBe("T a b ef");
+    expect(text.htmlToText("x <!-- open comment hides rest")).toBe("x");
+    expect(text.htmlToText("x <script>alert(1)")).toBe("x");
+    expect(text.htmlToText("1 < 2 and 3")).toBe("1 < 2 and 3");
+    expect(text.htmlToText("<scripts>keep</scripts>")).toBe("keep");
+  });
+});

@@ -57,6 +57,9 @@ export interface ProjectMemoryReport {
 
 type FrontmatterValue = string | Record<string, string>;
 
+const UNSAFE_KEYS = new Set(["__proto__", "constructor", "prototype"]);
+const SKIP = "\u0000skip";
+
 /** Minimal frontmatter reader for the flat / one-level-nested YAML Claude Code writes. */
 export function parseFrontmatter(text: string): { data: Record<string, FrontmatterValue>; body: string } {
   const lines = text.split(/\r?\n/);
@@ -71,7 +74,9 @@ export function parseFrontmatter(text: string): { data: Record<string, Frontmatt
     const m = /^(\s*)([^:\s][^:]*):\s?(.*)$/.exec(line);
     if (!m) continue;
     const [, indent, key, rawValue] = m;
+    if (UNSAFE_KEYS.has(key!.trim())) { if (!indent) parent = SKIP; continue; } // never let a memory file touch Object.prototype
     const value = unquote(rawValue!.trim());
+    if (indent && parent === SKIP) continue; // children of a skipped key
     if (indent && parent) {
       (data[parent] as Record<string, string>)[key!.trim()] = value;
     } else if (!value) {

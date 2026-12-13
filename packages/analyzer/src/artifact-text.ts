@@ -44,16 +44,54 @@ function decodeEntities(s: string): string {
   });
 }
 
-const BLOCK_TAGS = /<\/?(?:p|div|br|li|ul|ol|tr|td|th|table|section|article|header|footer|nav|main|aside|h[1-6]|pre|blockquote|hr|form|figure|figcaption|dt|dd)\b[^>]*>/gi;
+const BLOCK_TAG_NAMES = new Set(["p", "div", "br", "li", "ul", "ol", "tr", "td", "th", "table", "section", "article", "header", "footer", "nav", "main", "aside", "h1", "h2", "h3", "h4", "h5", "h6", "pre", "blockquote", "hr", "form", "figure", "figcaption", "dt", "dd"]);
+const RAW_TEXT_TAGS = ["script", "style", "noscript", "template", "svg", "head"];
+const isNameChar = (c: string | undefined) => c !== undefined && /[a-z0-9_-]/.test(c);
 
-/** Visible text of an HTML document: drops script/style/comments/head metadata, strips tags, decodes entities, collapses whitespace. */
+/**
+ * Visible text of an HTML document: drops script/style/comments/head metadata (keeping <title>), strips tags,
+ * decodes entities, collapses whitespace. A single forward scan with indexOf: linear in the input, so crafted
+ * files (e.g. thousands of unclosed `<!--`) cannot make it backtrack.
+ */
 export function htmlToText(html: string, cap = MAX_ARTIFACT_TEXT_CHARS): string {
-  let s = html
-    .replace(/<!--[\s\S]*?-->/g, " ")
-    .replace(/<(script|style|noscript|template|svg|head)\b[\s\S]*?<\/\1\s*>/gi, (m, tag: string) => (tag.toLowerCase() === "head" ? (/<title[^>]*>([\s\S]*?)<\/title>/i.exec(m)?.[1] ?? " ") : " "))
-    .replace(/<(script|style)\b[\s\S]*$/i, " ");
-  s = s.replace(BLOCK_TAGS, " ").replace(/<[^>]*>/g, "");
-  s = decodeEntities(s).replace(/\s+/g, " ").trim();
+  const lower = html.toLowerCase();
+  const out: string[] = [];
+  let i = 0;
+  while (i < html.length) {
+    const lt = html.indexOf("<", i);
+    if (lt === -1) { out.push(html.slice(i)); break; }
+    out.push(html.slice(i, lt));
+    if (lower.startsWith("<!--", lt)) {
+      const end = html.indexOf("-->", lt + 4);
+      if (end === -1) break; // unterminated comment hides the rest, as in browsers
+      out.push(" "); i = end + 3; continue;
+    }
+    const raw = RAW_TEXT_TAGS.find((t) => lower.startsWith(t, lt + 1) && !isNameChar(lower[lt + 1 + t.length]));
+    if (raw) {
+      const close = lower.indexOf(`</${raw}`, lt + 1 + raw.length);
+      const gt = close === -1 ? -1 : html.indexOf(">", close);
+      if (gt === -1) {
+        if (raw === "script" || raw === "style") break; // unterminated script/style: drop the rest
+      } else {
+        if (raw === "head") {
+          const t0 = lower.indexOf("<title", lt);
+          const t1 = t0 === -1 || t0 > close ? -1 : html.indexOf(">", t0);
+          const t2 = t1 === -1 ? -1 : lower.indexOf("</title", t1);
+          out.push(t2 !== -1 && t2 <= close ? html.slice(t1 + 1, t2) : " ");
+        } else out.push(" ");
+        i = gt + 1; continue;
+      }
+    }
+    const gt = html.indexOf(">", lt + 1);
+    if (gt === -1) { out.push(html.slice(lt)); break; } // a lone "<" is text
+    let n = lt + 1;
+    if (html[n] === "/") n++;
+    let e = n;
+    while (isNameChar(lower[e])) e++;
+    out.push(BLOCK_TAG_NAMES.has(lower.slice(n, e)) ? " " : "");
+    i = gt + 1;
+  }
+  const s = decodeEntities(out.join("")).replace(/\s+/g, " ").trim();
   return s.length > cap ? s.slice(0, cap) : s;
 }
 

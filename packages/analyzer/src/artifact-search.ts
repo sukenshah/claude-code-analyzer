@@ -90,7 +90,7 @@ const FTS_LIMIT = 4000;
 export function promptSearchText(text: string): string {
   const t = text.trimStart();
   const tag = (name: string) => new RegExp(`<${name}[^>]*>([\\s\\S]*?)</${name}>`, "i").exec(t)?.[1]?.trim();
-  const strip = (x: string) => x.replace(/<\/?[a-z][a-z0-9_-]*[^>]*>/gi, " ").replace(/\s+/g, " ").trim();
+  const strip = (x: string) => x.replace(/<\/?[a-z][^>]*>/gi, " ").replace(/\s+/g, " ").trim();
   if (/^<task-notification/i.test(t)) {
     const status = tag("status"), summary = tag("summary");
     const head = status ? `Background task ${status}` : "Background task update";

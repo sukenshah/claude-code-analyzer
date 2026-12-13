@@ -109,3 +109,12 @@ describe("api requests", () => {
     expect(modelDiffers("claude-opus-4-5", "claude-sonnet-4-5")).toBe(true);
   });
 });
+
+describe("modelDiffers on hostile input (code scanning #4)", () => {
+  test("linear on many '['", () => {
+    const t0 = Date.now();
+    modelDiffers("[".repeat(200_000), "claude-opus-4-5");
+    expect(Date.now() - t0).toBeLessThan(200);
+    expect(modelDiffers("claude-opus-4-5[1m]", "claude-opus-4-5-20251101")).toBe(false);
+  });
+});
