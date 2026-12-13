@@ -1,5 +1,3 @@
-<!-- HERO_GIF -->
-
 # Claude Code Analyzer
 
 **See where your Claude Code tokens and dollars actually go: per session, per prompt, per project. 100% local.**
@@ -13,11 +11,10 @@ A local Claude Code usage analyzer: token usage and cost from your Claude Code s
 ![Claude Code](https://img.shields.io/badge/for-Claude%20Code-D97757.svg)
 
 <p align="center">
-  <img src="docs/screenshots/overview.png" width="49%" alt="Overview, light theme">
-  <img src="docs/screenshots/overview-dark.png" width="49%" alt="Overview, dark theme">
+  <img src="docs/demo.gif" width="100%" alt="Tour of the dashboard: overview, spend, context, agents, time, quality, prompt history, dark mode">
 </p>
 
-<sub>Screenshots use synthetic demo data.</sub>
+<sub>Screenshots and GIF use synthetic demo data.</sub>
 
 ## Try it in 30 seconds
 
