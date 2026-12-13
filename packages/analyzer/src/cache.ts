@@ -31,7 +31,8 @@ const DB_PATH = join(DB_DIR, "cache.db");
 // v19: reportedCost.windows per process: a resumed process that restores a flushed cost-state (same startTime) covers only its own turns; unflushed processes in between are unreported, not drift.
 // v20: contextInjections (hook / tool-listing / MCP-instruction / agent-listing sizes) in session meta.
 // v21: humanEdits (edited_text_file paths/times) and FileChurnEntry.editTs in session meta.
-const SCHEMA_VERSION = 21;
+// v22: contextInjections stored as per-(kind,name,event,agent) aggregates with epoch-second timestamps (no 600 cap, deferred_tools_record dropped); humanEdits split into shellCount (Claude's own Bash) vs outsideCount.
+const SCHEMA_VERSION = 22;
 
 let db: Database.Database | null = null;
 
@@ -281,7 +282,6 @@ export function loadCachedMeta(filePath: string): SessionMeta {
     parsed.fileChurn = parsed.fileChurn ?? [];
     parsed.apiRequests = parsed.apiRequests ?? emptyApiRequests();
     parsed.contextInjections = parsed.contextInjections ?? [];
-    parsed.contextInjectionsDropped = parsed.contextInjectionsDropped ?? 0;
     parsed.humanEdits = parsed.humanEdits ?? [];
     // Pre-v7 meta had a flat latency object; drop it rather than misattribute it.
     parsed.latency = parsed.latency?.main && parsed.latency?.subagent ? parsed.latency : emptyLatency();

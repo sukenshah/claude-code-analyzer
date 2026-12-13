@@ -121,8 +121,11 @@ function buildFindings(args: {
     out.push({ tone: "neutral", title: `${fmtCost(eff.cacheMiss.estWastedCost)} lost to cache misses`, body: `${eff.cacheMiss.turnsAffected} turns re-wrote cached context`, href: "/spend?tab=cache" });
   }
   const rank = { bad: 0, warn: 1, neutral: 2 };
-  const top = (args.recs ?? []).slice(0, 3).map((r): Finding => ({ tone: "neutral", title: r.title, body: r.detail.split(". ")[0]!.replace(/\.$/, ""), href: r.href, saving: r.estMonthlySavings }));
-  return [...top, ...out.sort((a, b) => rank[a.tone] - rank[b.tone])].slice(0, 5);
+  const top = (args.recs ?? []).slice(0, 2).map((r): Finding => ({ tone: "neutral", title: r.title, body: r.summary, href: r.href, saving: r.estMonthlySavings }));
+  const sorted = out.sort((a, b) => rank[a.tone] - rank[b.tone]);
+  // Bad findings lead, then up to two recommendations, then the rest.
+  const bad = sorted.filter((f) => f.tone === "bad");
+  return [...bad, ...top, ...sorted.filter((f) => f.tone !== "bad")].slice(0, 5);
 }
 
 export function Overview() {
@@ -319,7 +322,7 @@ export function Overview() {
               <div className={s.findings}>
                 {findings.map((x) => (
                   <Link key={x.title} href={x.href} className={[s.finding, x.tone !== "neutral" && s[x.tone]].filter(Boolean).join(" ")}>
-                    <div className={s.findingTitle}>{x.title}{x.saving !== undefined && <> <Badge tone="good">Save ~{fmtCost(x.saving)}/mo</Badge></>}</div>
+                    <div className={s.findingTitle}>{x.title}{x.saving !== undefined && <> <Badge tone="good">Save up to ~{fmtCost(x.saving)}/mo</Badge></>}</div>
                     <div className={s.findingBody}>{x.body}</div>
                   </Link>
                 ))}

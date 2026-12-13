@@ -10,7 +10,7 @@ Core library (`@claude-analyzer/analyzer`): parses Claude Code JSONL logs into `
 - `cost.ts` — model pricing/cost math; imports types only (bundled client-side via the `@claude-analyzer/analyzer/cost` subpath).
 - `prompt-cost.ts` — `promptCostsBySession`, `filterSessions`, `clipSessions` (day-window clipping).
 - `analytics.ts` — efficiency insights, permission-mode stats, latency, cadence. `reconcile.ts` — cost reconciliation vs `cost-state`.
-- Feature builders: `skills.ts`, `artifacts.ts`, `background.ts`, `churn.ts`, `api-requests.ts`, `subagents.ts`, `instruction-loads.ts`, `claude-md.ts`, `memory.ts`.
+- Feature builders: `skills.ts`, `artifacts.ts`, `background.ts`, `churn.ts`, `api-requests.ts`, `subagents.ts`, `instruction-loads.ts`, `claude-md.ts`, `memory.ts`, `context-tax.ts`, `injections.ts` (context-injection aggregates), `recommendations.ts`.
 - External readers: `history.ts` (history.jsonl search), `stats-cache.ts`, `live-sessions.ts` (session registry).
 
 ## Conventions

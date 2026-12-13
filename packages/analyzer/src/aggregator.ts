@@ -1,8 +1,9 @@
 import { sumUsage, sumCost } from "./cost.js";
 import { getProjectName, getProjectPath } from "./scanner.js";
 import { scanClaudeMd } from "./claude-md.js";
-import { emptyMeta, emptyLatency, emptyLatencyPart, emptySkills, MAX_INSTRUCTION_LOADS, MAX_CONTEXT_INJECTIONS, mergeArtifactLists, MAX_PERMISSION_TIMELINE } from "./parser.js";
+import { emptyMeta, emptyLatency, emptyLatencyPart, emptySkills, MAX_INSTRUCTION_LOADS, mergeArtifactLists, MAX_PERMISSION_TIMELINE } from "./parser.js";
 import { mergeBackgroundTasks, mergeScheduledFires, mergeCronTasks } from "./background.js";
+import { mergeInjections } from "./injections.js";
 import { mergeFileChurn, mergeHumanEdits } from "./churn.js";
 import { mergeApiRequests } from "./api-requests.js";
 import { addReportedCost } from "./reconcile.js";
@@ -117,8 +118,7 @@ export function mergeMeta(a: SessionMeta, b: SessionMeta): SessionMeta {
     fileChurn: mergeFileChurn(a.fileChurn, b.fileChurn),
     apiRequests: mergeApiRequests(a.apiRequests, b.apiRequests),
     humanEdits: mergeHumanEdits(a.humanEdits, b.humanEdits),
-    contextInjections: [...(a.contextInjections ?? []), ...(b.contextInjections ?? [])].sort((x, y) => x.ts.localeCompare(y.ts)).slice(0, MAX_CONTEXT_INJECTIONS),
-    contextInjectionsDropped: (a.contextInjectionsDropped ?? 0) + (b.contextInjectionsDropped ?? 0) + Math.max(0, (a.contextInjections?.length ?? 0) + (b.contextInjections?.length ?? 0) - MAX_CONTEXT_INJECTIONS),
+    contextInjections: mergeInjections(a.contextInjections, b.contextInjections),
     thinkingDrops: [...(a.thinkingDrops ?? []), ...(b.thinkingDrops ?? [])].sort((x, y) => x.timestamp.localeCompare(y.timestamp)),
   };
 }

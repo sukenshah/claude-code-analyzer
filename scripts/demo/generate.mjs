@@ -273,7 +273,7 @@ function genSession(S) {
       const add = int(2, 38), rem = int(0, 14);
       seg.added += add; seg.removed += rem; linesAdded += add; linesRemoved += rem; filesModified.add(path);
       snapshot(path);
-      if (S.i % 3 === 0 && !forced && chance(0.35)) touchUps.push(path);
+      if (S.i % 3 === 0 && !forced && chance(0.35)) touchUps.push({ path, shell: chance(0.6) });
     }
   }
 
@@ -386,7 +386,15 @@ function genSession(S) {
     if (origin === "human" && S.i % 8 === 6 && p === 1) origin = "peer";
 
     const promptStart = t;
-    for (const tp of touchUps.splice(0)) emit(base({ type: "attachment", timestamp: iso(t), attachment: { type: "edited_text_file", filename: tp, snippet: "(edited by user)", rereadEntry: { timestamp: t, contentHash: hex(16), contentLength: int(200, 4000) } } }));
+    // Changes to files Claude touched: most are Claude's own shell commands (sed -i / prettier), the rest genuine outside edits.
+    for (const tp of touchUps.splice(0)) {
+      if (tp.shell) {
+        const bid = `toolu_${hex(20)}`;
+        assistant([{ type: "tool_use", id: bid, name: "Bash", input: { command: `npx prettier --write ${tp.path}` } }]);
+        toolResult(bid, "Bash", { text: "formatted 1 file" });
+      } else t += int(200_000, 900_000); // you typed it a few minutes later: no Claude shell command within 120 s
+      emit(base({ type: "attachment", timestamp: iso(t), attachment: { type: "edited_text_file", filename: tp.path, snippet: "(edited)", rereadEntry: { timestamp: t, contentHash: hex(16), contentLength: int(200, 4000) } } }));
+    }
     if (S.i % 2 === 0 && origin === "human") emit(base({ type: "attachment", timestamp: iso(t), attachment: { type: "hook_additional_context", hookName: "UserPromptSubmit", hookEvent: "UserPromptSubmit", hookKinds: ["PluginHookText memory-guard@acme-plugins"], content: [BOILER.repeat(3)] } }));
     userRow({ promptId, origin, permissionMode: mode, entrypoint: "cli", message: { role: "user", content: text } });
     if (origin === "human" || origin === "peer") history.push({ display: text, pastedContents: {}, timestamp: t, project: cwd, ...(chance(0.7) ? { sessionId: sid } : {}) });

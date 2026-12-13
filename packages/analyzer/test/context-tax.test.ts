@@ -33,16 +33,17 @@ describe("parseFile context injections", () => {
       att({ type: "deferred_tools_record", entries: [], toolInputCopies: [{ id: "i", copy: "zzz" }] }, "2026-01-01T00:00:05.000Z"),
     ]);
     const inj = meta.contextInjections!;
-    expect(inj.map((i) => [i.kind, i.name, i.event, i.chars])).toEqual([
-      ["hook", "foo@market", "UserPromptSubmit", 5],
-      ["hook", "(settings hook)", "SessionStart", 10],
-      ["tools", "deferred tools", "", 5],
-      ["tools", "surfaced tool schemas", "", JSON.stringify({ name: "a" }).length],
-      ["mcp", "srv1", "", 5],
-      ["mcp", "srv2", "", 3],
-      ["agents", "agent listing", "", 4],
-      ["tools", "deferred tools", "", 3],
+    // deferred_tools_record is unverified and no longer counted.
+    expect(inj.map((i) => [i.kind, i.name, i.event, i.chars, i.count]).sort()).toEqual([
+      ["agents", "agent listing", "", 4, 1],
+      ["hook", "(settings hook)", "SessionStart", 10, 1],
+      ["hook", "foo@market", "UserPromptSubmit", 5, 1],
+      ["mcp", "srv1", "", 5, 1],
+      ["mcp", "srv2", "", 3, 1],
+      ["tools", "deferred tools", "", 5, 1],
+      ["tools", "surfaced tool schemas", "", JSON.stringify({ name: "a" }).length, 1],
     ]);
+    expect(inj.find((i) => i.name === "foo@market")!.ts).toEqual([Date.parse("2026-01-01T00:00:00.000Z") / 1000]);
     expect(JSON.stringify(meta.contextInjections)).not.toContain("abc");
   });
 
@@ -51,7 +52,26 @@ describe("parseFile context injections", () => {
     const b = await parse([att({ type: "agent_listing_delta", addedLines: ["yyy"] }, "2026-01-01T00:00:01.000Z")], true);
     expect(b.meta.contextInjections![0]!.agentId).toBe("agent-1");
     const m = mergeMeta(a.meta, b.meta).contextInjections!;
-    expect(m.map((i) => i.chars)).toEqual([3, 2]);
+    expect(m.map((i) => [i.agentId ?? "", i.chars]).sort()).toEqual([["", 2], ["agent-1", 3]]);
+  });
+
+  test("no cap: thousands of injections aggregate per source and survive merging subagent files", async () => {
+    const main = Array.from({ length: 1500 }, (_, i) => att({ type: "hook_additional_context", hookEvent: "UserPromptSubmit", hookKinds: ["PluginHookText p@m"], content: ["x".repeat(10 + (i % 2))] }, new Date(Date.UTC(2026, 0, 1, 0, 0, i)).toISOString()));
+    const sub = Array.from({ length: 1500 }, (_, i) => att({ type: "hook_additional_context", hookEvent: "UserPromptSubmit", hookKinds: ["PluginHookText p@m"], content: ["y".repeat(5)] }, new Date(Date.UTC(2026, 0, 1, 1, 0, i)).toISOString()));
+    const a = await parse(main), b = await parse(sub, true);
+    expect(a.meta.contextInjections).toHaveLength(1);
+    expect(a.meta.contextInjections![0]).toMatchObject({ count: 1500, chars: 750 * 10 + 750 * 11 });
+    expect(a.meta.contextInjections![0]!.charsEach).toHaveLength(1500);
+    const m = mergeMeta(a.meta, b.meta).contextInjections!;
+    expect(m).toHaveLength(2);
+    expect(m.reduce((n, i) => n + i.count, 0)).toBe(3000);
+    expect(m.find((i) => i.agentId === "agent-1")).toMatchObject({ count: 1500, chars: 7500 });
+    expect(m.find((i) => i.agentId === "agent-1")!.charsEach).toBeUndefined();
+  });
+
+  test("skill_listing is a per-thread injection", async () => {
+    const a = await parse([att({ type: "skill_listing", content: "z".repeat(40), names: ["a"], isInitial: true }, "2026-01-01T00:00:00.000Z")], true);
+    expect(a.meta.contextInjections![0]).toMatchObject({ kind: "skills", agentId: "agent-1", chars: 40 });
   });
 
   test("hookPlugin", () => {
@@ -73,7 +93,7 @@ function session(id: string, turns: TurnRecord[], injections: ContextInjection[]
 
 describe("buildContextTax", () => {
   const p = getModelPricing("claude-sonnet-5-5");
-  const inj = (ts: string, chars: number, o: Partial<ContextInjection> = {}): ContextInjection => ({ ts, kind: "hook", name: "pl@m", event: "UserPromptSubmit", chars, agentId: null, ...o });
+  const inj = (ts: string, chars: number, o: Partial<ContextInjection> = {}): ContextInjection => ({ ts: [Date.parse(ts) / 1000], count: 1, kind: "hook", name: "pl@m", event: "UserPromptSubmit", chars, agentId: null, ...o });
 
   test("prices cache-write once plus cache-read on later turns of the same thread", () => {
     const tokens = 3500 / CHARS_PER_TOKEN;
@@ -101,8 +121,7 @@ describe("buildContextTax", () => {
   });
 
   test("includes skill listing and instruction loads; folds by kind; filters", () => {
-    const s = session("s1", [turn("2026-01-01T00:00:01.000Z"), turn("2026-01-01T00:00:03.000Z")], [], {
-      skills: { invocations: [], listing: { events: 1, initialEvents: 1, chars: 700, maxChars: 700, maxSkillCount: 2, names: [] } },
+    const s = session("s1", [turn("2026-01-01T00:00:01.000Z"), turn("2026-01-01T00:00:03.000Z")], [inj("2026-01-01T00:00:00.000Z", 700, { kind: "skills", name: "skill listing", event: "" })], {
       instructionLoads: [
         { ts: "2026-01-01T00:00:00.000Z", path: "/a/CLAUDE.md", kind: "CLAUDE.md", scope: "project", trigger: "initial", chars: 350, tokens: 100, isSubagent: false, count: 1 },
         { ts: "2026-01-01T00:00:00.000Z", path: "/a/CLAUDE.md", kind: "CLAUDE.md", scope: "project", trigger: "initial", chars: 350, tokens: 100, isSubagent: true, count: 1 },

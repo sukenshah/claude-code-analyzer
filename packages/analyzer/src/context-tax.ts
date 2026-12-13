@@ -1,6 +1,7 @@
 import { CHARS_PER_TOKEN } from "./claude-md.js";
 import { getModelPricing } from "./cost.js";
 import { filterSessions, promptCostsBySession } from "./prompt-cost.js";
+import { occurrencesOf } from "./injections.js";
 import type { ContextInjectionKind, SessionRecord } from "./types.js";
 
 export type ContextTaxKind = ContextInjectionKind | "skills" | "instructions";
@@ -67,8 +68,10 @@ function upperBound(a: number[], x: number): number {
  * (main thread, or the one subagent it was injected into), at the rate of the first later turn's model (else the
  * session's most-used model). One-time injections (tool/MCP/agent listings, SessionStart hooks, CLAUDE.md) simply occur
  * once; per-prompt ones (UserPromptSubmit hooks) occur on every prompt, each priced separately. Not modelled: cache
- * expiry rebuilds and compaction dropping earlier injections. Skill listings use the largest listing once (as in skill
- * analytics); instruction loads cover the main thread only.
+ * expiry rebuilds and compaction dropping earlier injections. Skill listings are injections like the rest (priced per
+ * thread, since subagent files write their own). An instruction load repeated N times in one thread (`count`) is priced
+ * as N cache writes plus the reads on later turns (the simple "re-sent each time" model); instruction loads cover the
+ * main thread only.
  */
 export function buildContextTax(sessions: Iterable<SessionRecord>, opts: { days?: number; project?: string; limit?: number } = {}): ContextTax {
   const list = filterSessions(sessions, opts);
@@ -124,14 +127,13 @@ export function buildContextTax(sessions: Iterable<SessionRecord>, opts: { days?
     };
 
     for (const inj of s.meta.contextInjections ?? []) {
-      const tokens = inj.chars / CHARS_PER_TOKEN;
-      add(inj.kind, inj.name, inj.event, tokens, price(inj.agentId ? `a:${inj.agentId}` : "main", inj.ts, tokens));
-    }
-    const l = s.meta.skills?.listing;
-    if (l && l.events > 0 && s.turns.length > 0) {
-      const tokens = l.maxChars / CHARS_PER_TOKEN;
-      const p = getModelPricing(topModel);
-      add("skills", "skill listing", "", tokens, (tokens / 1e6) * (p.cacheWrite5m + p.cacheRead * (s.turns.length - 1)));
+      const thread = inj.agentId ? `a:${inj.agentId}` : "main";
+      let tokens = 0, cost = 0;
+      for (const o of occurrencesOf(inj)) {
+        const tk = o.chars / CHARS_PER_TOKEN;
+        tokens += tk; cost += price(thread, new Date(o.tsSec * 1000).toISOString(), tk);
+      }
+      add(inj.kind, inj.name, inj.event, tokens, cost, inj.count);
     }
     for (const il of s.meta.instructionLoads ?? []) {
       if (il.isSubagent) continue;

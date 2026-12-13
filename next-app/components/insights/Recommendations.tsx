@@ -15,7 +15,7 @@ export function fmtEvidence(e: RecommendationEvidence): string {
 /** Ranked savings actions with estimated monthly impact. `query` (days/project) is carried onto each link. */
 export function Recommendations({ data, error, query = "" }: SliceProps<Recommendation[]> & { query?: string }) {
   return (
-    <Card span={12} title="Recommendations" subtitle="Estimated monthly savings, extrapolated from the selected range to 30 days. Estimates overlap and rest on the stated assumptions.">
+    <Card span={12} title="Recommendations" subtitle="Upper-bound monthly savings, extrapolated from the selected range to 30 days. Items overlap (do not add them up) and rest on the stated assumptions.">
       <Loadable data={data} error={error} isEmpty={(d) => d.length === 0} emptyTitle="No recommendations" emptyHint="No signal above the minimum estimated saving in this range.">
         {(d) => (
           <ol className={s.list}>
@@ -24,7 +24,7 @@ export function Recommendations({ data, error, query = "" }: SliceProps<Recommen
                 <div className={s.head}>
                   <Link className={s.title} href={r.href.includes("?") ? `${r.href}${query ? `&${query}` : ""}` : `${r.href}${query ? `?${query}` : ""}`}>{r.title}</Link>
                   <span className={s.badges}>
-                    <Badge tone="good">Save ~{fmtCost(r.estMonthlySavings)}/mo</Badge>
+                    <Badge tone="good">Save up to ~{fmtCost(r.estMonthlySavings)}/mo</Badge>
                     <Badge tone={CONFIDENCE_TONE[r.confidence]}>{r.confidence} confidence</Badge>
                     <Badge outline>{prettify(r.category)}</Badge>
                   </span>

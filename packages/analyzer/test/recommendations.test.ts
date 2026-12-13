@@ -26,6 +26,8 @@ function turn(o: Partial<TurnRecord> = {}): TurnRecord {
   };
 }
 function session(turns: TurnRecord[], m: SessionMeta = meta()): SessionRecord {
+  // Stretch the data over 30 days so `days: 30` is the effective window (window = min(days, max(7, span))).
+  if (turns.length > 1 && turns.every((t) => t.timestamp === "2026-01-01T10:00:00.000Z")) turns[turns.length - 1]!.timestamp = "2026-01-31T10:00:00.000Z";
   return {
     sessionId: turns[0]?.sessionId ?? "s1", projectKey: "p", projectName: "proj", firstTimestamp: turns[0]!.timestamp,
     lastTimestamp: turns[turns.length - 1]!.timestamp, turns,
@@ -80,7 +82,7 @@ describe("buildRecommendations", () => {
   });
 
   test("mcp-unused: injected server never called; called server not flagged", () => {
-    const inj = (name: string) => ({ ts: "2026-01-01T09:00:00.000Z", kind: "mcp" as const, name, event: "", chars: 7_000_000, agentId: null });
+    const inj = (name: string) => ({ ts: [Date.parse("2026-01-01T09:00:00.000Z") / 1000], count: 1, kind: "mcp" as const, name, event: "", chars: 7_000_000, agentId: null });
     const s = (calls: Record<string, number>) => session(base(20), meta({ contextInjections: [inj("alpha"), inj("beta")], toolCalls: calls }));
     const rec = buildRecommendations([s({ mcp__alpha__do: 3 })], opts).find((x) => x.id === "mcp-unused")!;
     expect(rec.title).toContain("1 MCP server");
@@ -89,7 +91,7 @@ describe("buildRecommendations", () => {
   });
 
   test("hook-injections: heavy repeated hooks only", () => {
-    const inj = (chars: number) => ({ ts: "2026-01-01T09:00:00.000Z", kind: "hook" as const, name: "pl@m", event: "UserPromptSubmit", chars, agentId: null });
+    const inj = (chars: number) => ({ ts: [Date.parse("2026-01-01T09:00:00.000Z") / 1000], count: 1, kind: "hook" as const, name: "pl@m", event: "UserPromptSubmit", chars, agentId: null });
     const mk = (chars: number) => session(base(40), meta({ contextInjections: Array.from({ length: 12 }, () => inj(chars)) }));
     expect(ids(buildRecommendations([mk(3_500_000)], opts))).toContain("hook-injections");
     expect(ids(buildRecommendations([mk(100)], opts))).not.toContain("hook-injections");
@@ -149,5 +151,42 @@ describe("buildRecommendations", () => {
     for (let i = 1; i < r.length; i++) expect(r[i - 1]!.estMonthlySavings).toBeGreaterThanOrEqual(r[i]!.estMonthlySavings);
     expect(buildRecommendations([s], { ...opts, limit: 1 })).toHaveLength(1);
     expect(buildRecommendations([s], { ...opts, minSavings: 1e9 })).toEqual([]);
+  });
+
+  test("window = min(days, max(7, span)); summary present", () => {
+    const info = { sessionId: "s1", agentId: "a1", agentType: "Explore" } as SubagentInfo;
+    const s = session([turn(), turn({ isSubagent: true, agentId: "a1", model: "claude-opus-5-5", usage: BIG })]); // 30 day span
+    const sav = (days?: number) => buildRecommendations([s], { days, subagents: [info] })[0]!;
+    // days=90 on a 30-day span -> 30-day window, not 90.
+    expect(sav(90).estMonthlySavings).toBeCloseTo(sav(30).estMonthlySavings, 6);
+    expect(sav(7).estMonthlySavings).toBeCloseTo(sav(30).estMonthlySavings * 30 / 7, 6);
+    // tiny span -> floor of 7 days even when days is larger.
+    const tiny = session([turn(), turn({ isSubagent: true, agentId: "a1", model: "claude-opus-5-5", usage: BIG, timestamp: "2026-01-01T10:00:01.000Z" })]);
+    tiny.turns[0]!.timestamp = "2026-01-01T10:00:00.000Z";
+    const t = buildRecommendations([tiny], { days: 30, subagents: [info] })[0]!;
+    expect(t.estMonthlySavings).toBeCloseTo(sav(7).estMonthlySavings, 6);
+    expect(t.summary.length).toBeGreaterThan(5);
+    expect(t.summary).not.toContain("Assumes");
+  });
+
+  test("subagent repricing prices 1h cache writes at the 1h rate", () => {
+    const u = { input_tokens: 10, output_tokens: 10, cache_creation_input_tokens: 2_000_000, cache_read_input_tokens: 0 };
+    const info = { sessionId: "s1", agentId: "a1", agentType: "Explore" } as SubagentInfo;
+    const agent = turn({ isSubagent: true, agentId: "a1", model: "claude-opus-5-5", usage: u, ephemeral1hTokens: 2_000_000, cost: calculateCost(u, "claude-opus-5-5", { ephemeral5m: 0, ephemeral1h: 2_000_000 }) });
+    const rec = buildRecommendations([session([turn(), agent])], { days: 30, subagents: [info] }).find((x) => x.id === "subagent-model")!;
+    const expected = agent.cost.totalCost - calculateCost(u, "claude-sonnet-5-5", { ephemeral5m: 0, ephemeral1h: 2_000_000 }).totalCost;
+    expect(rec.estMonthlySavings).toBeCloseTo(expected, 6);
+    expect(expected).not.toBeCloseTo(agent.cost.totalCost - simulateCost(u, "claude-sonnet-5-5"), 3);
+  });
+
+  test("cache-miss excludes turns already counted as thinking drops or post-compaction rebuilds", () => {
+    const miss = (o: Partial<TurnRecord>) => turn({ cacheMissTokens: 5_000_000, cacheMissReason: "tools_changed", ...o });
+    const drop = { timestamp: "2026-01-01T10:00:00.000Z", model: "claude-opus-5-5", querySource: null, reason: null, reasonCounts: {}, blocksDropped: 1, turnsDropped: 1, blocksSent: 1, changeKinds: ["system"], turnUuid: "dropped", cacheWriteTokens: 1_000_000, cacheReadTokens: 0, cacheWriteCost: 0, estWasteCost: 10, cacheMissReason: null };
+    const ev = { timestamp: "2026-01-01T10:30:00.000Z", trigger: "auto", preTokens: 2, postTokens: 1, durationMs: 1, idle: false };
+    const ts = [miss({ uuid: "dropped" }), miss({ uuid: "postcompact", timestamp: "2026-01-01T11:00:00.000Z" })];
+    const only = buildRecommendations([session(ts, meta({ thinkingDrops: [drop], compactEvents: [ev] }))], opts);
+    expect(ids(only)).not.toContain("cache-miss");
+    const withOther = buildRecommendations([session([...ts, miss({ uuid: "other", timestamp: "2026-01-01T12:00:00.000Z" })], meta({ thinkingDrops: [drop], compactEvents: [ev] }))], opts).find((x) => x.id === "cache-miss")!;
+    expect(withOther.evidence.find((e) => e.label === "Turns affected")!.value).toBe(1);
   });
 });

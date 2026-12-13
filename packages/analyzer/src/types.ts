@@ -232,24 +232,27 @@ export interface SessionMeta {
   apiRequests?: ApiRequestMeta;
   // Context Claude Code injected besides the user prompt (hooks, tool listings, MCP instructions, agent listing). Sizes only.
   contextInjections?: ContextInjection[];
-  // Injections seen beyond MAX_CONTEXT_INJECTIONS (not stored).
-  contextInjectionsDropped?: number;
   // Files the user edited outside Claude (edited_text_file), top MAX_HUMAN_EDITS by count.
   humanEdits?: HumanEditEntry[];
 }
 
-export type ContextInjectionKind = "hook" | "tools" | "mcp" | "agents";
+export type ContextInjectionKind = "hook" | "tools" | "mcp" | "agents" | "skills";
 
 export interface ContextInjection {
-  ts: string;
   kind: ContextInjectionKind;
-  // hook: plugin id (or "(settings hook)"); tools: "deferred tools" / "surfaced tool schemas"; mcp: server name; agents: "agent listing".
+  // hook: plugin id (or "(settings hook)"); tools: "deferred tools" / "surfaced tool schemas"; mcp: server name; agents: "agent listing"; skills: "skill listing".
   name: string;
   // Hook event (UserPromptSubmit, SessionStart, ...); empty for other kinds.
   event: string;
-  chars: number;
   // Subagent id when injected into a subagent's context, else null (main thread).
   agentId: string | null;
+  // Aggregate over all occurrences of this (kind, name, event, agentId): number of injections and total chars.
+  count: number;
+  chars: number;
+  // Epoch-second timestamp of each occurrence (ascending; capped, so may be shorter than count).
+  ts: number[];
+  // Per-occurrence chars parallel to ts, present only when the sizes differ (else chars / count each).
+  charsEach?: number[];
 }
 
 export interface FileChurnEntry {
@@ -271,9 +274,16 @@ export interface FileChurnEntry {
 export interface HumanEditEntry {
   // Project-relative when under the session cwd, else absolute (same convention as FileChurnEntry).
   path: string;
+  // All detected changes = shellCount + outsideCount.
   count: number;
+  // Changes attributed to Claude's own Bash/git commands in the same thread (sed -i, prettier, cp, git checkout, ...).
+  shellCount: number;
+  // Changes with no same-thread Bash explanation: the user's own edits.
+  outsideCount: number;
   firstTs: string;
   lastTs: string;
+  // First outside (non-shell) change, "" when none.
+  firstOutsideTs: string;
 }
 
 export interface ApiRequestMeta {

@@ -1394,7 +1394,7 @@ export function registerTools(server: McpServer): void {
     },
     async (input) => {
       const result = await getResult();
-      const a = buildContextTax(result.sessions.values(), { days: input.days, project: input.project });
+      const a = buildContextTax(clipSessions(result.sessions.values(), { days: input.days, project: input.project }));
       if (a.sessionsInScope === 0) return { content: [{ type: "text", text: "No sessions found in scope." }] };
       const n = input.limit ?? 15;
       const srcRows = a.sources.slice(0, n).map((r) =>
@@ -1768,8 +1768,9 @@ export function registerTools(server: McpServer): void {
     },
     async (input) => {
       const result = await getResult();
-      const c = buildCodeChurn(result.sessions.values(), { days: input.days, project: input.project, limit: input.limit, thrashOnly: input.thrash_only });
-      const he = buildHumanEdits(result.sessions.values(), { days: input.days, project: input.project });
+      const clipped = clipSessions(result.sessions.values(), { days: input.days, project: input.project });
+      const c = buildCodeChurn(clipped, { limit: input.limit, thrashOnly: input.thrash_only });
+      const he = buildHumanEdits(clipped);
       const fh = readFileHistoryStats();
       const lines = [
         `Code churn: ${c.totalEdits} edits over ${c.files} files in ${c.sessionsWithChurn} sessions; ${c.thrashFiles} thrash files (cost of their prompts ${formatCost(c.thrashCost)}), ${c.totalReverts} reverts, ${c.totalSnapshots} snapshot versions.`,
@@ -1781,8 +1782,8 @@ export function registerTools(server: McpServer): void {
           : `file-history: directory not found.`,
         ...(he.sessionsWithEdits > 0 ? [
           ``,
-          `Your edits (edited_text_file: you changed a file outside Claude): ${he.files} files, ${he.totalEdits} edits in ${he.sessionsWithEdits} sessions. You touched up ${he.touchedUpFiles} of ${he.claudeEditedFiles} files Claude edited (${(he.touchedUpPct * 100).toFixed(1)}%)${he.medianMinutes === null ? "" : `; median ${he.medianMinutes < 1 ? `${Math.round(he.medianMinutes * 60)}s` : `${he.medianMinutes.toFixed(1)}m`} after Claude's last edit (p90 ${he.p90Minutes!.toFixed(1)}m, ${he.datedFiles} dated files)`}.`,
-          ...he.rows.slice(0, input.limit ?? 15).map((r) => `  ${r.touchedUp ? "!" : " "} ${String(r.userEdits).padStart(3)} yours  ${String(r.claudeEdits).padStart(3)} Claude  ${(r.minutesAfterClaude === null ? "n/a" : `${r.minutesAfterClaude.toFixed(1)}m`).padStart(7)} after  ${r.path}  [${r.projectName}]`),
+          `Your edits (edited_text_file with no Claude shell command explaining it): ${he.files} files, ${he.totalEdits} edits in ${he.sessionsWithEdits} sessions; a further ${he.shellEdits} changes in ${he.shellFiles} files came from Claude's own shell/git commands (sed -i, prettier, git checkout, ...) and are not counted. You touched up ${he.touchedUpFiles} of ${he.claudeEditedFiles} files Claude edited (${(he.touchedUpPct * 100).toFixed(1)}%)${he.medianMinutes === null ? "" : `; median ${he.medianMinutes < 1 ? `${Math.round(he.medianMinutes * 60)}s` : `${he.medianMinutes.toFixed(1)}m`} after Claude's last edit (p90 ${he.p90Minutes!.toFixed(1)}m, ${he.datedFiles} dated files)`}.`,
+          ...he.rows.slice(0, input.limit ?? 15).map((r) => `  ${r.touchedUp ? "!" : " "} ${String(r.userEdits).padStart(3)} yours ${String(r.shellEdits).padStart(3)} shell  ${String(r.claudeEdits).padStart(3)} Claude  ${(r.minutesAfterClaude === null ? "n/a" : `${r.minutesAfterClaude.toFixed(1)}m`).padStart(7)} after  ${r.path}  [${r.projectName}]`),
         ] : [`Your edits: none recorded.`]),
         `Note: edit counts are limited to the top 200 files per session; prompt cost is the whole prompt (all files edited in it), so rows overlap.`,
       ];
@@ -1842,12 +1843,12 @@ export function registerTools(server: McpServer): void {
       const sessions = clipSessions(result.sessions.values(), { days: input.days, project: input.project });
       const recs = buildRecommendations(sessions, { days: input.days, subagents: result.subagents, limit: input.limit });
       if (recs.length === 0) return { content: [{ type: "text", text: "No recommendations: no signal above the minimum estimated saving in this window." }] };
-      const total = recs.reduce((a, r) => a + r.estMonthlySavings, 0);
+      const top = Math.max(...recs.map((r) => r.estMonthlySavings));
       const ev = (e: { label: string; value: number; unit: string }) =>
         `${e.label} ${e.unit === "usd" ? formatCost(e.value) : e.unit === "tokens" ? fmtTokens(e.value) : e.unit === "pct" ? fmtPct(e.value) : Math.round(e.value)}`;
-      const lines = [`Recommendations: ${recs.length}, est. savings ~${formatCost(total)}/month (overlaps possible).`, ""];
+      const lines = [`Recommendations: ${recs.length}, each saving is an upper bound per month; they overlap, so do not add them (largest ~${formatCost(top)}/month).`, ""];
       recs.forEach((r, i) => {
-        lines.push(`${i + 1}. [${r.category}, ${r.confidence} confidence] ${r.title} - save ~${formatCost(r.estMonthlySavings)}/mo`);
+        lines.push(`${i + 1}. [${r.category}, ${r.confidence} confidence] ${r.title} - save up to ~${formatCost(r.estMonthlySavings)}/mo`);
         lines.push(`   ${r.detail}`);
         lines.push(`   Evidence: ${r.evidence.map(ev).join(" · ")}  (${r.href})`);
       });

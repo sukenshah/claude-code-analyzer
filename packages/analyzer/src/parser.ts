@@ -5,9 +5,10 @@ import { calculateCost, estimateCacheMissCost } from "./cost.js";
 import { addReportedCost } from "./reconcile.js";
 import { CHARS_PER_TOKEN } from "./claude-md.js";
 import { recordTaskStatus, recordScheduledFire, recordCronCarry } from "./background.js";
-import { EDIT_TOOLS, MAX_CHURN_PROMPTS, MAX_CHURN_EDIT_TS, MAX_HUMAN_EDITS, MAX_EDIT_HISTORY, relPath, absPath, emptyChurn, capChurn } from "./churn.js";
+import { aggregateInjections, type InjectionOccurrence } from "./injections.js";
+import { EDIT_TOOLS, bashPathTokens, tokenKeys, SHELL_FALLBACK_MS, MAX_CHURN_PROMPTS, MAX_CHURN_EDIT_TS, MAX_HUMAN_EDITS, MAX_EDIT_HISTORY, relPath, absPath, emptyChurn, capChurn } from "./churn.js";
 import { emptyApiRequests, bump, modelDiffers } from "./api-requests.js";
-import type { FileChurnEntry, PermissionModeChange, CronTaskMeta, BackgroundTaskMeta, ScheduledFireMeta, ArtifactMeta, TurnRecord, ScanEntry, SessionMeta, LatencyMeta, LatencyPart, CompactEvent, ReportedCost, TimelineEvent, SkillInvocation, SkillMeta, InstructionLoad, ContextInjection, ContextInjectionKind, HumanEditEntry } from "./types.js";
+import type { FileChurnEntry, PermissionModeChange, CronTaskMeta, BackgroundTaskMeta, ScheduledFireMeta, ArtifactMeta, TurnRecord, ScanEntry, SessionMeta, LatencyMeta, LatencyPart, CompactEvent, ReportedCost, TimelineEvent, SkillInvocation, SkillMeta, InstructionLoad, ContextInjectionKind, HumanEditEntry } from "./types.js";
 
 interface RawUsage {
   input_tokens?: number;
@@ -81,7 +82,6 @@ interface RawLine {
     addedLines?: string[];
     addedBlocks?: string[];
     surfacedDefinitions?: unknown[];
-    toolInputCopies?: Array<{ copy?: string }>;
   };
   requestId?: string;
   thinkingDurationMs?: number;
@@ -239,7 +239,6 @@ export function addInstructionLoad(list: InstructionLoad[], load: Omit<Instructi
   list.push({ ...load, tokens, count: 1 });
 }
 
-export const MAX_CONTEXT_INJECTIONS = 600;
 
 const sumLen = (a: unknown): number => Array.isArray(a) ? a.reduce((n: number, x) => n + (typeof x === "string" ? x.length : 0), 0) : 0;
 
@@ -250,9 +249,10 @@ export function hookPlugin(kinds: unknown): string {
 }
 
 /** Context-injection records (sizes only) for one attachment; empty for other attachment types. */
-export function contextInjectionsOf(a: NonNullable<RawLine["attachment"]>, ts: string, agentId: string | null): ContextInjection[] {
-  const mk = (kind: ContextInjectionKind, name: string, event: string, chars: number): ContextInjection[] =>
-    chars > 0 ? [{ ts, kind, name, event, chars, agentId }] : [];
+export function contextInjectionsOf(a: NonNullable<RawLine["attachment"]>, ts: string, agentId: string | null): InjectionOccurrence[] {
+  const sec = Math.floor(Date.parse(ts) / 1000);
+  const mk = (kind: ContextInjectionKind, name: string, event: string, chars: number): InjectionOccurrence[] =>
+    chars > 0 && Number.isFinite(sec) ? [{ tsSec: sec, kind, name, event, chars, agentId }] : [];
   switch (a.type) {
     case "hook_additional_context":
       return mk("hook", hookPlugin(a.hookKinds), a.hookEvent ?? a.hookName ?? "", sumLen(a.content));
@@ -261,10 +261,6 @@ export function contextInjectionsOf(a: NonNullable<RawLine["attachment"]>, ts: s
       let dchars = 0;
       for (const d of defs) { try { dchars += JSON.stringify((d as { definition?: unknown })?.definition ?? d).length; } catch { /* ignore */ } }
       return [...mk("tools", "deferred tools", "", sumLen(a.addedLines)), ...mk("tools", "surfaced tool schemas", "", dchars)];
-    }
-    case "deferred_tools_record": {
-      const copies = Array.isArray(a.toolInputCopies) ? a.toolInputCopies : [];
-      return mk("tools", "deferred tools", "", copies.reduce((n, c) => n + (typeof c?.copy === "string" ? c.copy.length : 0), 0));
     }
     case "mcp_instructions_delta": {
       const names = a.addedNames ?? [], blocks = a.addedBlocks ?? [];
@@ -298,7 +294,6 @@ export function emptyMeta(): SessionMeta {
     fileChurn: [],
     apiRequests: emptyApiRequests(),
     contextInjections: [],
-    contextInjectionsDropped: 0,
     humanEdits: [],
   };
 }
@@ -385,8 +380,13 @@ export async function parseFile(entry: ScanEntry): Promise<{ turns: TurnRecord[]
   const mcpToolSet = new Set<string>();
   const skills = meta.skills!;
   const instructionLoads = meta.instructionLoads!;
-  const ctxInjections = meta.contextInjections!;
+  const ctxInjections: InjectionOccurrence[] = [];
   const humanEdits = new Map<string, HumanEditEntry>();
+  // Same-thread (this file) Bash activity, scan-only: basename/path token -> last Bash ts, and the last Bash ts overall. Command text is never kept.
+  const bashByToken = new Map<string, number>();
+  let lastBashMs = -Infinity;
+  // Last time Claude read or edited a path (abs path -> ms).
+  const claudeTouchMs = new Map<string, number>();
   const skillNamesListed = new Set<string>();
   const bgTasks = new Map<string, BackgroundTaskMeta>();
   const fires: ScheduledFireMeta[] = [];
@@ -588,18 +588,24 @@ export async function parseFile(entry: ScanEntry): Promise<{ turns: TurnRecord[]
     // Injected context besides the prompt: sizes only, never the text.
     if (parsed.type === "attachment" && parsed.attachment) {
       const ts = parsed.timestamp ?? lastSeenTimestamp ?? "";
-      for (const inj of contextInjectionsOf(parsed.attachment, ts, entry.isSubagent ? entry.agentId ?? "subagent" : null)) {
-        if (ctxInjections.length < MAX_CONTEXT_INJECTIONS) ctxInjections.push(inj); else meta.contextInjectionsDropped!++;
-      }
+      for (const inj of contextInjectionsOf(parsed.attachment, ts, entry.isSubagent ? entry.agentId ?? "subagent" : null)) ctxInjections.push(inj);
     }
 
     // Files the user edited outside Claude (path + time only; the snippet is never kept).
     if (parsed.type === "attachment" && parsed.attachment?.type === "edited_text_file" && typeof parsed.attachment.filename === "string" && parsed.attachment.filename) {
       const ts = parsed.timestamp ?? lastSeenTimestamp ?? "";
       const path = absPath(parsed.attachment.filename, parsed.cwd);
+      const tsMs = Date.parse(ts);
+      const touch = claudeTouchMs.get(path) ?? -Infinity;
+      const viaToken = tokenKeys(path).some((k) => { const b = bashByToken.get(k); return b !== undefined && b >= touch; });
+      const viaRecent = Number.isFinite(tsMs) && lastBashMs <= tsMs && tsMs - lastBashMs <= SHELL_FALLBACK_MS;
+      const shell = viaToken || viaRecent;
       const h = humanEdits.get(path);
-      if (h) { h.count++; if (ts > h.lastTs) h.lastTs = ts; if (ts && (!h.firstTs || ts < h.firstTs)) h.firstTs = ts; }
-      else if (humanEdits.size < 2000) humanEdits.set(path, { path, count: 1, firstTs: ts, lastTs: ts });
+      if (h) {
+        h.count++; if (shell) h.shellCount++; else h.outsideCount++;
+        if (ts > h.lastTs) h.lastTs = ts; if (ts && (!h.firstTs || ts < h.firstTs)) h.firstTs = ts;
+        if (!shell && ts && (!h.firstOutsideTs || ts < h.firstOutsideTs)) h.firstOutsideTs = ts;
+      } else if (humanEdits.size < 2000) humanEdits.set(path, { path, count: 1, shellCount: shell ? 1 : 0, outsideCount: shell ? 0 : 1, firstTs: ts, lastTs: ts, firstOutsideTs: shell ? "" : ts });
     }
 
     // Background tasks (task_status attachments) and scheduled/cron fires.
@@ -628,6 +634,9 @@ export async function parseFile(entry: ScanEntry): Promise<{ turns: TurnRecord[]
       const names = Array.isArray(a.names) ? a.names.filter((n) => typeof n === "string") : [];
       l.maxSkillCount = Math.max(l.maxSkillCount, typeof a.skillCount === "number" ? a.skillCount : names.length);
       for (const n of names) skillNamesListed.add(n);
+      // Also a context injection into this thread (main or the subagent whose file this is), so the tax prices it per thread.
+      const sec = Math.floor(Date.parse(parsed.timestamp ?? lastSeenTimestamp ?? "") / 1000);
+      if (chars > 0 && Number.isFinite(sec)) ctxInjections.push({ tsSec: sec, kind: "skills", name: "skill listing", event: "", agentId: entry.isSubagent ? entry.agentId ?? "subagent" : null, chars });
     }
 
     if (parsed.type === "attachment" && parsed.attachment?.type === "thinking_drop") {
@@ -881,6 +890,17 @@ export async function parseFile(entry: ScanEntry): Promise<{ turns: TurnRecord[]
         const sk = block.input.skill.replace(/^\//, "");
         skills.invocations.push({ ts: parsed.timestamp ?? lastSeenTimestamp ?? "", skill: sk, plugin: skillPlugin(sk), promptId: lastPromptId, source: "tool" });
       }
+      {
+        const bi = (block as { input?: Record<string, unknown> }).input;
+        const bms = parsed.timestamp ? Date.parse(parsed.timestamp) : NaN;
+        if (block.name === "Bash" && typeof bi?.command === "string" && Number.isFinite(bms)) {
+          lastBashMs = bms;
+          for (const tok of bashPathTokens(bi.command)) { if (bashByToken.size < 5000 || bashByToken.has(tok)) bashByToken.set(tok, bms); }
+        } else if ((block.name === "Read" || EDIT_TOOLS[block.name]) && Number.isFinite(bms)) {
+          const rp = bi?.[EDIT_TOOLS[block.name] ?? "file_path"];
+          if (typeof rp === "string" && rp && claudeTouchMs.size < 5000) claudeTouchMs.set(absPath(rp, curCwd), bms);
+        }
+      }
       if (block.id && EDIT_TOOLS[block.name]) {
         const inp = (block as { input?: Record<string, unknown> }).input ?? {};
         const rawPath = inp[EDIT_TOOLS[block.name]!];
@@ -1001,6 +1021,7 @@ export async function parseFile(entry: ScanEntry): Promise<{ turns: TurnRecord[]
 
   for (const t of turns) if (t.messageId) t.toolUseCount = toolUseByMsg.get(t.messageId) ?? 0;
   for (const [p, vs] of snapVersions) { if (churn.has(p) || churn.size < 5000) churnOf(p).snapshots = vs.size; }
+  meta.contextInjections = aggregateInjections(ctxInjections);
   meta.humanEdits = [...humanEdits.values()].sort((a, b) => b.count - a.count || a.path.localeCompare(b.path)).slice(0, MAX_HUMAN_EDITS).map((e) => ({ ...e, path: relPath(e.path, firstCwd) }));
   meta.fileChurn = capChurn([...churn.values()].map((e) => ({ ...e, path: relPath(e.path, firstCwd) })));
   meta.mcpTools = [...mcpToolSet];

@@ -35,17 +35,17 @@ describe("parseFile humanEdits", () => {
       edited("/elsewhere/notes.md", "2026-01-01T00:30:00.000Z"),
     ]);
     expect(meta.humanEdits).toEqual([
-      { path: "src/a.ts", count: 2, firstTs: "2026-01-01T00:10:00.000Z", lastTs: "2026-01-01T00:20:00.000Z" },
-      { path: "/elsewhere/notes.md", count: 1, firstTs: "2026-01-01T00:30:00.000Z", lastTs: "2026-01-01T00:30:00.000Z" },
+      { path: "src/a.ts", count: 2, shellCount: 0, outsideCount: 2, firstTs: "2026-01-01T00:10:00.000Z", lastTs: "2026-01-01T00:20:00.000Z", firstOutsideTs: "2026-01-01T00:10:00.000Z" },
+      { path: "/elsewhere/notes.md", count: 1, shellCount: 0, outsideCount: 1, firstTs: "2026-01-01T00:30:00.000Z", lastTs: "2026-01-01T00:30:00.000Z", firstOutsideTs: "2026-01-01T00:30:00.000Z" },
     ]);
     expect(JSON.stringify(meta)).not.toContain("SECRET TEXT");
     expect(meta.fileChurn![0]).toMatchObject({ path: "src/a.ts", edits: 1, editTs: ["2026-01-01T00:00:02.000Z"] });
   });
 
   test("mergeHumanEdits / mergeMeta combine", async () => {
-    const a: HumanEditEntry = { path: "x", count: 1, firstTs: "2026-01-01T00:05:00.000Z", lastTs: "2026-01-01T00:05:00.000Z" };
-    const b: HumanEditEntry = { path: "x", count: 2, firstTs: "2026-01-01T00:01:00.000Z", lastTs: "2026-01-01T00:09:00.000Z" };
-    expect(mergeHumanEdits([a], [b])).toEqual([{ path: "x", count: 3, firstTs: "2026-01-01T00:01:00.000Z", lastTs: "2026-01-01T00:09:00.000Z" }]);
+    const a: HumanEditEntry = { path: "x", count: 1, shellCount: 1, outsideCount: 0, firstTs: "2026-01-01T00:05:00.000Z", lastTs: "2026-01-01T00:05:00.000Z", firstOutsideTs: "" };
+    const b: HumanEditEntry = { path: "x", count: 2, shellCount: 0, outsideCount: 2, firstTs: "2026-01-01T00:01:00.000Z", lastTs: "2026-01-01T00:09:00.000Z", firstOutsideTs: "2026-01-01T00:01:00.000Z" };
+    expect(mergeHumanEdits([a], [b])).toEqual([{ path: "x", count: 3, shellCount: 1, outsideCount: 2, firstTs: "2026-01-01T00:01:00.000Z", lastTs: "2026-01-01T00:09:00.000Z", firstOutsideTs: "2026-01-01T00:01:00.000Z" }]);
     const m1 = await parse([edited("/w/proj/x", "2026-01-01T00:05:00.000Z")]);
     const m2 = await parse([edited("/w/proj/x", "2026-01-01T00:06:00.000Z")]);
     expect(mergeMeta(m1.meta, m2.meta).humanEdits![0]!.count).toBe(2);
@@ -56,7 +56,58 @@ function churn(path: string, editTs: string[]): FileChurnEntry { return { path, 
 function session(id: string, fileChurn: FileChurnEntry[], humanEdits: HumanEditEntry[], project = "p"): SessionRecord {
   return { sessionId: id, projectKey: project, projectName: project, firstTimestamp: "2026-01-01T00:00:00.000Z", lastTimestamp: "2026-01-01T01:00:00.000Z", turns: [], totals: {}, totalCost: 0, meta: { fileChurn, humanEdits } } as unknown as SessionRecord;
 }
-const he = (path: string, firstTs: string, count = 1): HumanEditEntry => ({ path, count, firstTs, lastTs: firstTs });
+const he = (path: string, firstTs: string, count = 1, shell = 0): HumanEditEntry => ({ path, count: count + shell, shellCount: shell, outsideCount: count, firstTs, lastTs: firstTs, firstOutsideTs: count > 0 ? firstTs : "" });
+
+describe("shell attribution", () => {
+  const read = (id: string, path: string, ts: string) => ({
+    type: "assistant", uuid: `a-${id}`, timestamp: ts, cwd: "/w/proj",
+    message: { id: `m-${id}`, model: "claude-sonnet-5-5", usage, content: [{ type: "tool_use", id, name: "Read", input: { file_path: path } }] },
+  });
+  const bash = (id: string, command: string, ts: string) => ({
+    type: "assistant", uuid: `a-${id}`, timestamp: ts, cwd: "/w/proj",
+    message: { id: `m-${id}`, model: "claude-sonnet-5-5", usage, content: [{ type: "tool_use", id, name: "Bash", input: { command } }] },
+  });
+
+  test("Edit -> Bash sed -i -> edited_text_file is shell, not a touch-up; a later genuine edit is outside", async () => {
+    const { meta } = await parse([
+      editCall("e1", "/w/proj/src/a.ts", "2026-01-01T00:00:01.000Z"), editResult("e1", "2026-01-01T00:00:02.000Z"),
+      bash("b1", "sed -i '' 's/a/b/' src/a.ts && echo SECRETCMD", "2026-01-01T00:05:00.000Z"),
+      edited("/w/proj/src/a.ts", "2026-01-01T00:05:30.000Z"),
+      read("r1", "/w/proj/src/a.ts", "2026-01-01T00:06:00.000Z"),
+      edited("/w/proj/src/a.ts", "2026-01-01T01:00:00.000Z"),
+    ]);
+    expect(meta.humanEdits).toHaveLength(1);
+    expect(meta.humanEdits![0]).toMatchObject({ count: 2, shellCount: 1, outsideCount: 1, firstOutsideTs: "2026-01-01T01:00:00.000Z" });
+    expect(JSON.stringify(meta)).not.toContain("SECRETCMD");
+    const s = session("s", [churn("src/a.ts", ["2026-01-01T00:00:02.000Z"])], meta.humanEdits!);
+    const r = buildHumanEdits([s]);
+    expect(r).toMatchObject({ totalEdits: 1, shellEdits: 1, touchedUpFiles: 1 });
+    // Only the shell change: no outside edit, no touch-up.
+    const onlyShell = buildHumanEdits([session("s", [churn("src/a.ts", ["2026-01-01T00:00:02.000Z"])], [{ ...meta.humanEdits![0]!, count: 1, outsideCount: 0, firstOutsideTs: "" }])]);
+    expect(onlyShell).toMatchObject({ totalEdits: 0, shellEdits: 1, touchedUpFiles: 0, files: 0, shellFiles: 1, sessionsWithEdits: 0 });
+    expect(onlyShell.rows[0]).toMatchObject({ userEdits: 0, shellEdits: 1, touchedUp: false });
+  });
+
+  test("any same-thread Bash within 120 s is the fallback; older unrelated Bash is not", async () => {
+    const { meta } = await parse([
+      bash("b1", "git checkout -- .", "2026-01-01T00:00:00.000Z"),
+      edited("/w/proj/x.ts", "2026-01-01T00:01:00.000Z"),
+      edited("/w/proj/y.ts", "2026-01-01T00:10:00.000Z"),
+    ]);
+    const by = Object.fromEntries(meta.humanEdits!.map((h) => [h.path, h]));
+    expect(by["x.ts"]).toMatchObject({ shellCount: 1, outsideCount: 0 });
+    expect(by["y.ts"]).toMatchObject({ shellCount: 0, outsideCount: 1 });
+  });
+
+  test("a Bash mention before Claude last read the file does not explain a later change", async () => {
+    const { meta } = await parse([
+      bash("b1", "prettier --write a.ts", "2026-01-01T00:00:00.000Z"),
+      read("r1", "/w/proj/a.ts", "2026-01-01T00:30:00.000Z"),
+      edited("/w/proj/a.ts", "2026-01-01T00:40:00.000Z"),
+    ]);
+    expect(meta.humanEdits![0]).toMatchObject({ shellCount: 0, outsideCount: 1 });
+  });
+});
 
 describe("buildHumanEdits", () => {
   test("touch-up share and time-to-touch-up", () => {
@@ -66,7 +117,7 @@ describe("buildHumanEdits", () => {
       he("own.ts", "2026-01-01T00:40:00.000Z"),    // Claude never edited it
     ]);
     const r = buildHumanEdits([s]);
-    expect(r).toMatchObject({ sessionsWithEdits: 1, files: 3, totalEdits: 4, claudeEditedFiles: 3, touchedUpFiles: 2, datedFiles: 2 });
+    expect(r).toMatchObject({ sessionsWithEdits: 1, files: 3, totalEdits: 4, shellEdits: 0, claudeEditedFiles: 3, touchedUpFiles: 2, datedFiles: 2 });
     expect(r.touchedUpPct).toBeCloseTo(2 / 3);
     expect(r.medianMinutes).toBe(30);
     const a = r.rows.find((x) => x.path === "a.ts")!;

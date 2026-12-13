@@ -28,8 +28,8 @@ import { ModelSwitching } from "./ModelSwitching";
 import { Recommendations } from "./Recommendations";
 
 const TABS: TabDef[] = [
-  { id: "recommendations", label: "Recommendations" },
   { id: "overview", label: "Overview" },
+  { id: "recommendations", label: "Recommendations" },
   { id: "prompts", label: "Prompts" },
   { id: "cache", label: "Cache economics" },
   { id: "reconciliation", label: "Reconciliation" },
@@ -60,9 +60,9 @@ export function SpendReport() {
       {tab === "recommendations" && (
         <>
           <KpiRow>
-            <KpiCard label="Est. monthly savings" value={kv(recs.data, (d) => fmtCost(d.reduce((a, r) => a + r.estMonthlySavings, 0)), recs.error)} tone="ok" sub="Sum of all items; estimates overlap" />
+            <KpiCard label="Largest saving" value={kv(recs.data, (d) => (d[0] ? `up to ${fmtCost(d[0].estMonthlySavings)}/mo` : "n/a"), recs.error)} tone="ok" sub="Upper bounds that overlap; not additive" />
             <KpiCard label="Recommendations" value={kv(recs.data, (d) => d.length.toLocaleString(), recs.error)} sub={ks(recs.data, (d) => `${d.filter((r) => r.confidence !== "low").length} medium or high confidence`)} />
-            <KpiCard label="Top opportunity" value={kv(recs.data, (d) => (d[0] ? fmtCost(d[0].estMonthlySavings) : "n/a"), recs.error)} sub={ks(recs.data, (d) => d[0]?.title ?? "Nothing above threshold")} />
+            <KpiCard label="Top opportunity" value={kv(recs.data, (d) => (d[0] ? d[0].title : "n/a"), recs.error)} sub={ks(recs.data, (d) => d[0]?.summary ?? "Nothing above threshold")} />
           </KpiRow>
           <Grid>
             <Recommendations data={recs.data} error={recs.error} query={f.query} />

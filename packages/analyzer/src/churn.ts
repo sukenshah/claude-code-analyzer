@@ -8,6 +8,32 @@ export const MAX_CHURN_FILES = 200;
 export const MAX_CHURN_PROMPTS = 50;
 export const MAX_CHURN_EDIT_TS = 20;
 export const MAX_HUMAN_EDITS = 200;
+/** An edited_text_file with no basename match is still attributed to Claude's shell if a same-thread Bash ran this recently. */
+export const SHELL_FALLBACK_MS = 120_000;
+
+const BASH_SPLIT = /[\s'"`;|&<>()=,{}\[\]$:]+/;
+/** Lookup keys for a file path: its basename and the full path. */
+export function tokenKeys(path: string): string[] {
+  const base = path.slice(path.lastIndexOf("/") + 1);
+  return base ? [base, path] : [path];
+}
+/**
+ * Path-like tokens of a shell command (basenames and normalised full paths), for matching later file changes.
+ * Scan only: the command text itself is never stored.
+ */
+export function bashPathTokens(cmd: string): string[] {
+  const out = new Set<string>();
+  for (const raw of cmd.split(BASH_SPLIT)) {
+    if (!raw || raw.startsWith("-") || raw.length > 300) continue;
+    const t = raw.replace(/\/+$/, "");
+    if (!t) continue;
+    out.add(t);
+    const base = t.slice(t.lastIndexOf("/") + 1);
+    if (base) out.add(base);
+    if (out.size > 200) break;
+  }
+  return [...out];
+}
 // Revert-detection history kept per path while parsing (hashes only, never content).
 export const MAX_EDIT_HISTORY = 200;
 
@@ -151,7 +177,8 @@ export function mergeHumanEdits(a: HumanEditEntry[] = [], b: HumanEditEntry[] = 
     const key = pathNormalize(e.path);
     const hit = m.get(key);
     if (!hit) { m.set(key, { ...e, path: key }); continue; }
-    hit.count += e.count;
+    hit.count += e.count; hit.shellCount += e.shellCount; hit.outsideCount += e.outsideCount;
+    if (e.firstOutsideTs && (!hit.firstOutsideTs || e.firstOutsideTs < hit.firstOutsideTs)) hit.firstOutsideTs = e.firstOutsideTs;
     if (e.firstTs < hit.firstTs) hit.firstTs = e.firstTs;
     if (e.lastTs > hit.lastTs) hit.lastTs = e.lastTs;
   }
@@ -164,6 +191,8 @@ export interface HumanEditRow {
   sessions: number;
   // edited_text_file notices (times the user's outside edit was detected).
   userEdits: number;
+  // Changes caused by Claude's own shell/git commands in the same thread (not your edits).
+  shellEdits: number;
   // Claude's successful edits to the same file in the same sessions.
   claudeEdits: number;
   // The user touched the file after Claude edited it (in some session).
@@ -179,6 +208,9 @@ export interface HumanEdits {
   // Distinct (project, file) the user edited outside Claude.
   files: number;
   totalEdits: number;
+  // Changes to files Claude had read, explained by Claude's own Bash commands (sed -i, prettier, git checkout, ...): excluded from every figure above and below.
+  shellEdits: number;
+  shellFiles: number;
   // Distinct (project, file) Claude edited successfully.
   claudeEditedFiles: number;
   // Of those, files the user then touched after Claude's edit.
@@ -200,32 +232,34 @@ const quantile = (sorted: number[], q: number) => sorted.length ? sorted[Math.mi
  */
 export function buildHumanEdits(sessions: Iterable<SessionRecord>, opts: { days?: number; project?: string; limit?: number } = {}): HumanEdits {
   const list = filterSessions(sessions, opts);
-  interface Agg { path: string; projectName: string; sess: Set<string>; user: number; claude: number; touched: boolean; mins: number[]; lastTs: string }
+  interface Agg { path: string; projectName: string; sess: Set<string>; user: number; shell: number; claude: number; touched: boolean; mins: number[]; lastTs: string }
   const by = new Map<string, Agg>();
   const claudeKeys = new Set<string>();
   const touchedKeys = new Set<string>();
   const minutesByKey = new Map<string, number>();
-  let sessionsWithEdits = 0, totalEdits = 0;
+  let sessionsWithEdits = 0, totalEdits = 0, shellEdits = 0;
   const get = (s: SessionRecord, path: string) => {
     const key = `${s.projectKey}\0${path}`;
     let a = by.get(key);
-    if (!a) { a = { path, projectName: s.projectName, sess: new Set(), user: 0, claude: 0, touched: false, mins: [], lastTs: "" }; by.set(key, a); }
+    if (!a) { a = { path, projectName: s.projectName, sess: new Set(), user: 0, shell: 0, claude: 0, touched: false, mins: [], lastTs: "" }; by.set(key, a); }
     return { key, a };
   };
   for (const s of list) {
     const churn = new Map((s.meta.fileChurn ?? []).filter((c) => c.edits > 0).map((c) => [pathNormalize(c.path), c]));
     for (const c of churn.values()) claudeKeys.add(`${s.projectKey}\0${pathNormalize(c.path)}`);
     const he = s.meta.humanEdits ?? [];
-    if (he.length > 0) sessionsWithEdits++;
+    if (he.some((h) => h.outsideCount > 0)) sessionsWithEdits++;
     for (const h of he) {
       const path = pathNormalize(h.path);
       const { key, a } = get(s, path);
-      a.sess.add(s.sessionId); a.user += h.count; totalEdits += h.count;
+      a.shell += h.shellCount; shellEdits += h.shellCount;
+      if (h.outsideCount <= 0) continue;
+      a.sess.add(s.sessionId); a.user += h.outsideCount; totalEdits += h.outsideCount;
       if (h.lastTs > a.lastTs) a.lastTs = h.lastTs;
       const c = churn.get(path);
       if (!c) continue;
       a.claude += c.edits;
-      const first = Date.parse(h.firstTs);
+      const first = Date.parse(h.firstOutsideTs || h.firstTs);
       const before = (c.editTs ?? []).map((t) => Date.parse(t)).filter((t) => Number.isFinite(t) && t <= first);
       if (before.length > 0) {
         a.touched = true; touchedKeys.add(key);
@@ -237,13 +271,13 @@ export function buildHumanEdits(sessions: Iterable<SessionRecord>, opts: { days?
     }
   }
   const mins = [...minutesByKey.values()].sort((x, y) => x - y);
-  const rows: HumanEditRow[] = [...by.values()].map((a) => {
+  const rows: HumanEditRow[] = [...by.values()].filter((a) => a.user > 0 || a.shell > 0).map((a) => {
     const m = [...a.mins].sort((x, y) => x - y);
-    return { path: a.path, projectName: a.projectName, sessions: a.sess.size, userEdits: a.user, claudeEdits: a.claude, touchedUp: a.touched, minutesAfterClaude: m.length ? quantile(m, 0.5) : null, lastTs: a.lastTs };
+    return { path: a.path, projectName: a.projectName, sessions: a.sess.size, userEdits: a.user, shellEdits: a.shell, claudeEdits: a.claude, touchedUp: a.touched, minutesAfterClaude: m.length ? quantile(m, 0.5) : null, lastTs: a.lastTs };
   }).sort((x, y) => Number(y.touchedUp) - Number(x.touchedUp) || y.userEdits - x.userEdits || x.path.localeCompare(y.path));
   const touchedUpFiles = [...touchedKeys].filter((k) => claudeKeys.has(k)).length;
   return {
-    sessionsInScope: list.length, sessionsWithEdits, files: by.size, totalEdits, claudeEditedFiles: claudeKeys.size, touchedUpFiles,
+    sessionsInScope: list.length, sessionsWithEdits, files: [...by.values()].filter((a) => a.user > 0).length, totalEdits, shellEdits, shellFiles: [...by.values()].filter((a) => a.shell > 0).length, claudeEditedFiles: claudeKeys.size, touchedUpFiles,
     touchedUpPct: claudeKeys.size ? touchedUpFiles / claudeKeys.size : 0,
     medianMinutes: quantile(mins, 0.5), p90Minutes: quantile(mins, 0.9), datedFiles: mins.length,
     rows: opts.limit ? rows.slice(0, opts.limit) : rows,
