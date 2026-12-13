@@ -117,6 +117,9 @@ Pages are client components when they use the hooks. The root layout wraps pages
 
 ## Components (`@/components/ui`)
 
+### ScanSplash / ScanSpinner
+`AppShell` mounts `ScanSplash`, which polls `/api/scan-status` until the first scan is ready (full-screen, fades out, then `notifyRefreshed`). `ScanSpinner` is the inline glyph + verb used by `RefreshControl` during a manual re-scan.
+
 ### AppShell
 Applied once in `app/layout.tsx` via `ClientLayout`; pages never render it. Sidebar groups are `NAV_GROUPS` in
 `AppShell.tsx` (Overview, Sessions; Analyse: Spend `/spend`, Context & Memory `/context`, Agents & Automation `/agents`,

@@ -5,6 +5,7 @@ import { usePathname } from "next/navigation";
 import type { ReactNode } from "react";
 import { useProjects } from "@/hooks/useProjects";
 import { ThemeToggle } from "./ThemeToggle";
+import { ScanSplash } from "./ScanSplash";
 import s from "./AppShell.module.css";
 
 interface NavItem { href: string; label: string; /** Extra path prefixes that mark this item active. */ also?: string[] }
@@ -56,6 +57,7 @@ export function AppShell({ children, banner }: { children: ReactNode; /** Render
   const projects = useProjects();
   return (
     <div className={s.shell}>
+      <ScanSplash />
       <a href="#main" className={s.skip}>Skip to content</a>
       <nav className={s.sidebar} aria-label="Main">
         <Link href="/" className={s.brand}>

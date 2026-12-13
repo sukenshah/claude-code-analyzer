@@ -1,5 +1,6 @@
 import { statSync } from "fs";
-import { scanProjects, extractProjectPaths } from "./scanner.js";
+import { scanProjects, extractProjectPaths, getProjectName } from "./scanner.js";
+import { beginScan, setScanProgress, endScan, failScan, getScanProgress } from "./progress.js";
 import { parseFile } from "./parser.js";
 import { aggregateToSessions, aggregateToProjects, buildGlobalSummary, mergeMeta } from "./aggregator.js";
 import { isFileCached, saveTurns, loadCachedTurns, loadCachedMeta } from "./cache.js";
@@ -46,6 +47,8 @@ export type {
   PermissionModeRow, PermissionModeStats, CompactionQuality, CompactionQualityRow, CompactionQualityGroup,
 } from "./analytics.js";
 export { getProjectName, getProjectPath, scanProjects, extractProjectPaths, resolveClaudeProjectsDir, getCandidateClaudeProjectsDirs } from "./scanner.js";
+export { getScanProgress } from "./progress.js";
+export type { ScanProgress, ScanPhase } from "./progress.js";
 export { readConfig, writeConfig } from "./config.js";
 export type { AnalyzerConfig } from "./config.js";
 
@@ -160,13 +163,30 @@ export interface AnalysisResult {
   subagents: SubagentInfo[];
 }
 
+const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
+
 export async function analyze(forceRefresh = false): Promise<AnalysisResult> {
+  beginScan();
+  try {
+    return await analyzeInner(forceRefresh);
+  } catch (e) {
+    failScan();
+    throw e;
+  }
+}
+
+async function analyzeInner(forceRefresh: boolean): Promise<AnalysisResult> {
+  // Test/demo aid: slow each file down so the first-run splash can be observed.
+  const delayMs = Number(process.env.CLAUDE_ANALYZER_SCAN_DELAY_MS) || 0;
   const entries = scanProjects();
+  setScanProgress({ phase: "parsing", total: entries.length });
   const allTurns: TurnRecord[] = [];
   const metaBySession = new Map<string, SessionMeta>();
   let newFilesScanned = 0;
 
   for (const entry of entries) {
+    setScanProgress({ currentProject: getProjectName(entry.projectKey) });
+    if (delayMs) await sleep(delayMs);
     let turns: TurnRecord[];
     let meta: SessionMeta;
     if (!forceRefresh && isFileCached(entry.filePath)) {
@@ -179,6 +199,8 @@ export async function analyze(forceRefresh = false): Promise<AnalysisResult> {
       saveTurns(entry.filePath, entry.sessionId, entry.projectKey, entry.isSubagent, entry.agentId, turns, meta);
       newFilesScanned++;
     }
+    const p = getScanProgress();
+    setScanProgress({ done: p.done + 1, parsed: newFilesScanned });
     allTurns.push(...turns);
 
     // Merge metadata across files belonging to the same session (main + subagents)
@@ -186,6 +208,7 @@ export async function analyze(forceRefresh = false): Promise<AnalysisResult> {
     metaBySession.set(entry.sessionId, existing ? mergeMeta(existing, meta) : meta);
   }
 
+  setScanProgress({ phase: "aggregating", currentProject: null });
   const projectPaths = extractProjectPaths(entries);
   const dedupedTurns = dedupTurnsByUuid(allTurns);
   const sessions = aggregateToSessions(dedupedTurns, metaBySession);
@@ -194,5 +217,6 @@ export async function analyze(forceRefresh = false): Promise<AnalysisResult> {
 
   const subagents = buildSubagentInfos(entries, dedupedTurns);
 
+  endScan();
   return { projects, sessions, allTurns: dedupedTurns, summary, newFilesScanned, subagents };
 }

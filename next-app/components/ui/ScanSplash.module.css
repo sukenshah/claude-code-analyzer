@@ -1,0 +1,35 @@
+.overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 200;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--bg);
+  opacity: 1;
+  transition: opacity 400ms ease;
+}
+.fading { opacity: 0; pointer-events: none; }
+.card { width: min(440px, calc(100vw - 2 * var(--sp-6))); display: flex; flex-direction: column; gap: var(--sp-4); align-items: stretch; }
+.logo { display: flex; align-items: center; gap: var(--sp-3); justify-content: center; color: var(--text); }
+.logoIcon { color: var(--accent); }
+.logoText { font-size: var(--fs-xl); font-weight: var(--fw-bold); }
+.spin { display: flex; align-items: baseline; justify-content: center; gap: var(--sp-2); font-size: var(--fs-lg); }
+.glyph { display: inline-block; width: 1.3em; text-align: center; color: var(--accent); font-size: var(--fs-xl); }
+.pulse { animation: pulse 1.2s ease-in-out infinite; }
+.verb { color: var(--accent); font-weight: var(--fw-medium); min-width: 11em; }
+.elapsed { color: var(--muted); font-size: var(--fs-sm); font-variant-numeric: tabular-nums; }
+.track { position: relative; height: 6px; border-radius: var(--radius-pill); background: var(--surface2); overflow: hidden; }
+.fill { height: 100%; border-radius: var(--radius-pill); background: var(--accent); transition: width 300ms ease; }
+.indeterminate .fill { position: absolute; width: 35%; animation: slide 1.4s ease-in-out infinite; }
+.counts { text-align: center; font-size: var(--fs-sm); color: var(--text2); font-variant-numeric: tabular-nums; min-height: 1.4em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.note { margin: 0; text-align: center; font-size: var(--fs-xs); color: var(--muted); }
+.sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+@keyframes pulse { 0%, 100% { opacity: 1; transform: scale(1); } 50% { opacity: 0.6; transform: scale(0.88); } }
+@keyframes slide { 0% { left: -35%; } 100% { left: 100%; } }
+@media (prefers-reduced-motion: reduce) {
+  .pulse { animation: none; }
+  .indeterminate .fill { animation: none; position: static; width: 100%; opacity: 0.4; }
+  .overlay { transition: none; }
+  .fill { transition: none; }
+}

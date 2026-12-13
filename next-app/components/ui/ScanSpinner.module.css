@@ -1,0 +1,6 @@
+.inline { display: inline-flex; align-items: center; gap: var(--sp-1); font-size: var(--fs-xs); color: var(--accent); white-space: nowrap; }
+.glyph { display: inline-block; width: 1.2em; text-align: center; color: var(--accent); }
+.verb { font-weight: var(--fw-medium); }
+.pulse { animation: glyphPulse 1.2s ease-in-out infinite; }
+@keyframes glyphPulse { 0%, 100% { opacity: 1; transform: scale(1); } 50% { opacity: 0.6; transform: scale(0.9); } }
+@media (prefers-reduced-motion: reduce) { .pulse { animation: none; } }

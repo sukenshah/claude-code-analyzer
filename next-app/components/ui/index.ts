@@ -3,6 +3,8 @@ export { AppShell, NAV_GROUPS } from "./AppShell";
 export { PageHeader, RangeControl, ProjectSelect } from "./PageHeader";
 export type { PageHeaderProps } from "./PageHeader";
 export { RefreshControl } from "./RefreshControl";
+export { ScanSplash } from "./ScanSplash";
+export { ScanSpinner } from "./ScanSpinner";
 export { Tabs, useActiveTab } from "./Tabs";
 export type { TabDef } from "./Tabs";
 export { Card, CardDivider, Grid, Stack } from "./Card";

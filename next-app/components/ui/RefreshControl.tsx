@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { PLANS, usePlan, type PlanId } from "@/hooks/usePlan";
 import { notifyRefreshed } from "@/hooks/useRefresh";
 import { Segmented } from "./Segmented";
+import { ScanSpinner } from "./ScanSpinner";
 import s from "./RefreshControl.module.css";
 
 type Interval = 0 | 120 | 300 | 600;
@@ -77,9 +78,11 @@ export function RefreshControl() {
 
   return (
     <div className={s.wrap} ref={ref}>
-      <span className={s.ago} suppressHydrationWarning role={failed ? "alert" : undefined}>
-        {failed ? "Refresh failed · " : ""}{lastScan === null ? "not refreshed this session" : `scanned ${ago(now - lastScan)}`}{auto ? ` · auto ${auto / 60}m` : ""}
-      </span>
+      {busy ? <ScanSpinner /> : (
+        <span className={s.ago} suppressHydrationWarning role={failed ? "alert" : undefined}>
+          {failed ? "Refresh failed · " : ""}{lastScan === null ? "not refreshed this session" : `scanned ${ago(now - lastScan)}`}{auto ? ` · auto ${auto / 60}m` : ""}
+        </span>
+      )}
       <span className={s.split}>
         <button type="button" className={s.primary} onClick={refresh} disabled={busy}>{busy ? "Refreshing…" : "Refresh"}</button>
         <button type="button" className={s.more} onClick={() => setOpen((v) => !v)} aria-expanded={open} aria-label="Refresh and pricing settings" title="Refresh and pricing settings">
