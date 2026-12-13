@@ -364,6 +364,11 @@ export async function parseFile(entry: ScanEntry): Promise<{ turns: TurnRecord[]
   // cost-state is cumulative within one process; keep the latest record per startTime.
   const costBySegment = new Map<string, ReportedCost>();
   let lastSeenTimestamp: string | null = null;
+  // Process detection for cost-state windows: Claude Code's version changes only across a restart, so the
+  // first line of a new version marks a new process. A resumed process can restore the last flushed
+  // cost-state (same startTime) and add only its own usage; a process that exits without flushing is lost.
+  let curVersion: string | null = null;
+  let procStart: string | null = null;
   const timeline: TimelineEvent[] = [];
   const seenPrompts = new Set<string>();
   let promptEvents = 0, otherEvents = 0;
@@ -581,11 +586,29 @@ export async function parseFile(entry: ScanEntry): Promise<{ turns: TurnRecord[]
 
     // Latest timestamp of any record so far: cost-state lines carry none, so this dates the flush.
     if (typeof parsed.timestamp === "string" && (!lastSeenTimestamp || parsed.timestamp > lastSeenTimestamp)) lastSeenTimestamp = parsed.timestamp;
+    if (typeof parsed.version === "string" && parsed.version !== curVersion) {
+      if (curVersion !== null && typeof parsed.timestamp === "string") procStart = parsed.timestamp;
+      curVersion = parsed.version;
+    }
     if (parsed.type === "cost-state") {
+      const key = String(parsed.startTime ?? "unknown");
+      const prev = costBySegment.get(key);
       const rc = toReportedCost(parsed);
       rc.coveredThrough = lastSeenTimestamp;
-      rc.windows = [{ start: startTimeIso(parsed.startTime), coveredThrough: lastSeenTimestamp }];
-      costBySegment.set(String(parsed.startTime ?? "unknown"), rc);
+      if (!prev) {
+        rc.windows = [{ start: startTimeIso(parsed.startTime), coveredThrough: lastSeenTimestamp }];
+      } else {
+        // Same startTime again: either the same process flushing later, or a resumed process that restored
+        // the previous flush. The new record covers turns from the previous flush, or from this process's
+        // start if it began later — turns of a process in between that never flushed are unreported.
+        const prevEnd = prev.coveredThrough;
+        const start = procStart && (!prevEnd || procStart > prevEnd) ? procStart : prevEnd;
+        const last = prev.windows[prev.windows.length - 1];
+        rc.windows = last && start === last.coveredThrough
+          ? [...prev.windows.slice(0, -1), { start: last.start, coveredThrough: lastSeenTimestamp }]
+          : [...prev.windows, { start, coveredThrough: lastSeenTimestamp }];
+      }
+      costBySegment.set(key, rc);
       continue;
     }
 

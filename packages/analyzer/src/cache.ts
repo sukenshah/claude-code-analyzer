@@ -28,7 +28,8 @@ const DB_PATH = join(DB_DIR, "cache.db");
 // v16: fileChurn (per-file edits/snapshots/reverts) and apiRequests (api-request* aggregates) in session meta.
 // v17: fileChurn paths keyed by absolute path then relativised to the first cwd; CompactEvent isSubagent/agentId; compaction re-attach window closes at next user prompt; permissionTimeline main thread only.
 // v18: reportedCost.unknownModelCost (cost-state hasUnknownModelCost: Claude Code used a fallback price).
-const SCHEMA_VERSION = 18;
+// v19: reportedCost.windows per process: a resumed process that restores a flushed cost-state (same startTime) covers only its own turns; unflushed processes in between are unreported, not drift.
+const SCHEMA_VERSION = 19;
 
 let db: Database.Database | null = null;
 

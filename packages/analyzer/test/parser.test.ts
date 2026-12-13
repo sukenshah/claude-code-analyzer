@@ -237,6 +237,33 @@ describe("parseFile new meta", () => {
     expect(reported).toEqual({ a1: true, a2: false, b1: true });
   });
 
+  test("cost-state restored by a later process: an unflushed process in between stays unreported", async () => {
+    // Claude Code keeps startTime when a resumed process restores the last flushed cost-state, so one
+    // startTime spans several processes. v2 exited without flushing: its turns are not in v3's total.
+    const S = Date.parse("2025-01-01T00:00:00.000Z");
+    const cs = (cost: number) => ({ type: "cost-state", sessionId: "sess", startTime: S, totalCostUSD: cost, modelUsage: { "claude-opus-5-5": { costUSD: cost } } });
+    const at = (uuid: string, timestamp: string, version: string) => ({ ...asst(uuid, "m-" + uuid, [{ type: "text", text: "x" }]), timestamp, version });
+    const { turns, meta } = await parse([
+      at("v1a", "2025-01-01T01:00:00.000Z", "2.1.1"),
+      cs(1),
+      at("v1b", "2025-01-01T02:00:00.000Z", "2.1.1"), // same process, after its flush
+      cs(2),
+      cs(2), // duplicate flush at the same point: no new window
+      at("v2a", "2025-01-02T01:00:00.000Z", "2.1.2"), // new process, never flushed
+      at("v3a", "2025-01-03T01:00:00.000Z", "2.1.3"), // restores cs(2), flushes
+      cs(3),
+    ]);
+    const r = meta.reportedCost!;
+    expect(r.segments).toBe(1);
+    expect(r.costUsd).toBe(3);
+    expect(r.windows).toEqual([
+      { start: "2025-01-01T00:00:00.000Z", coveredThrough: "2025-01-01T02:00:00.000Z" },
+      { start: "2025-01-03T01:00:00.000Z", coveredThrough: "2025-01-03T01:00:00.000Z" },
+    ]);
+    const reported = Object.fromEntries(turns.map((t) => [t.uuid, isTurnReported(t.timestamp, r)]));
+    expect(reported).toEqual({ v1a: true, v1b: true, v2a: false, v3a: true });
+  });
+
   test("cost-state hasUnknownModelCost sets reportedCost.unknownModelCost", async () => {
     const cs = (flag?: boolean) => ({ type: "cost-state", sessionId: "sess", startTime: 100, totalCostUSD: 1, ...(flag === undefined ? {} : { hasUnknownModelCost: flag }) });
     expect((await parse([cs(true)])).meta.reportedCost!.unknownModelCost).toBe(true);
