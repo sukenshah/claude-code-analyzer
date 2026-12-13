@@ -106,7 +106,7 @@ Show Claude Code's self-reported session cost next to our computed cost; flag dr
 
 | #   | Feature | Status | Data source |
 |-----|---------|--------|-------------|
-| 2.1 | Session timeline & recaps (was #6) | todo | `system/away_summary`, `ai-title`, `custom-title`, `agent-name`, `last-prompt` |
+| 2.1 | Session timeline & recaps (was #6) | done | `system/away_summary`, `ai-title`, `custom-title`, `agent-name`, `last-prompt` |
 | 2.2 | Skill & plugin ROI (was #7) | todo | `attachment/invoked_skills`, `skill_listing` |
 | 2.3 | Real CLAUDE.md load tracking (was #8) | todo | `attachment/nested_memory`, `instructions` |
 | 2.4 | Artifact tracking (was #10) | todo | `frame-link`, `artifact-*` ledgers |
@@ -158,3 +158,6 @@ chosen direction. Starts after Phase 3, or earlier if you want new pages built i
 ## Notes
 - Session-quality facets (`~/.claude/usage-data/facets/`) exist only after `/insights`
   has been run; the Quality page is empty without them.
+
+### Log — 2.1 Session timeline & recaps
+- 2026-12-13: Shipped. `SessionMeta.timeline` (recap, title, custom_title, agent_name, compaction, prompt, segment), schema 9. "Session story" card on session page; Timeline section in `get_session_detail` (no prompt text). `last-prompt` carries no text/time — unused. Title records have no timestamp → take preceding record's. Caps raised to 2000 prompts / 1000 other per file after 300/200 clipped the largest session (714 prompts, 296 recaps).

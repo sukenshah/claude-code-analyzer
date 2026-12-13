@@ -7,6 +7,7 @@ import { api, fmtCost, fmtTokens } from "@/lib/api";
 import type { SessionDetail, SubagentInfo, RawMessage, TurnRecord, ToolUse } from "@/lib/types";
 import { TokenBar } from "./TokenBar";
 import { Breadcrumb } from "./Breadcrumb";
+import { SessionTimeline } from "./SessionTimeline";
 import { usePagination, Pagination } from "./Pagination";
 
 interface PromptStats {
@@ -284,6 +285,8 @@ export function SessionPage() {
           )}
         </div>
       </section>
+
+      <SessionTimeline events={session.meta.timeline ?? []} startTs={session.firstTimestamp} />
 
       <section className="card">
         <div className="section-header">

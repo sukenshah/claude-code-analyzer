@@ -64,6 +64,7 @@ export function mergeMeta(a: SessionMeta, b: SessionMeta): SessionMeta {
     permissionDenials: mergeToolCallCounts(a.permissionDenials ?? {}, b.permissionDenials ?? {}),
     reportedCost: addReportedCost(a.reportedCost ?? null, b.reportedCost ?? null),
     latency: mergeLatency(a.latency, b.latency),
+    timeline: [...(a.timeline ?? []), ...(b.timeline ?? [])].sort((x, y) => x.ts.localeCompare(y.ts)),
     thinkingDrops: [...(a.thinkingDrops ?? []), ...(b.thinkingDrops ?? [])].sort((x, y) => x.timestamp.localeCompare(y.timestamp)),
   };
 }

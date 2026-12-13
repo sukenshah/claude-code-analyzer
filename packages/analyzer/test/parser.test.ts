@@ -377,3 +377,66 @@ describe("parseFile latency", () => {
     expect(meta.latency!.subagent).toMatchObject({ thinkingMs: 900, toolInputStreamMs: 100, toolExecMs: 2000, toolExecWallMs: 2000, toolExecCount: 1 });
   });
 });
+
+describe("parseFile timeline", () => {
+  const user = (ts: string, promptId: string, content: unknown, extra: Record<string, unknown> = {}) => ({
+    type: "user", uuid: "u" + ts, timestamp: ts, promptId, turnOrigin: "human", message: { content }, ...extra,
+  });
+
+  test("recap from away_summary, truncated", async () => {
+    const { meta } = await parse([
+      { type: "system", subtype: "away_summary", content: "x".repeat(2000), timestamp: "2025-01-01T01:00:00.000Z" },
+    ]);
+    const ev = meta.timeline!.filter((e) => e.kind === "recap");
+    expect(ev).toHaveLength(1);
+    expect(ev[0]!.ts).toBe("2025-01-01T01:00:00.000Z");
+    expect(ev[0]!.text!.length).toBeLessThanOrEqual(800);
+  });
+
+  test("title, custom title, agent name recorded on change only", async () => {
+    const { meta } = await parse([
+      { type: "user", uuid: "a", timestamp: "2025-01-01T00:00:00.000Z", message: { content: [] } },
+      { type: "ai-title", aiTitle: "First" },
+      { type: "ai-title", aiTitle: "First" },
+      { type: "ai-title", aiTitle: "Second" },
+      { type: "custom-title", customTitle: "Mine" },
+      { type: "agent-name", agentName: "bob" },
+    ]);
+    const k = (kind: string) => meta.timeline!.filter((e) => e.kind === kind).map((e) => e.text);
+    expect(k("title")).toEqual(["First", "Second"]);
+    expect(k("custom_title")).toEqual(["Mine"]);
+    expect(k("agent_name")).toEqual(["bob"]);
+    expect(meta.timeline![0]!.ts).toBe("2025-01-01T00:00:00.000Z");
+    expect(meta.aiTitle).toBe("First");
+  });
+
+  test("prompts: user-typed only, one per promptId, truncated, no tool results/meta/subagent", async () => {
+    const lines = [
+      user("2025-01-01T00:00:01.000Z", "p1", "y".repeat(500)),
+      user("2025-01-01T00:00:02.000Z", "p1", "again"),
+      user("2025-01-01T00:00:03.000Z", "p1", [{ type: "tool_result", tool_use_id: "t", content: "ok" }]),
+      user("2025-01-01T00:00:04.000Z", "p2", "meta", { isMeta: true }),
+      user("2025-01-01T00:00:05.000Z", "p3", [{ type: "text", text: "block text" }], { turnOrigin: "task-notification" }),
+    ];
+    const { meta } = await parse(lines);
+    const p = meta.timeline!.filter((e) => e.kind === "prompt");
+    expect(p.map((e) => e.promptId)).toEqual(["p1", "p3"]);
+    expect(p[0]!.text!.length).toBeLessThanOrEqual(200);
+    expect(p[0]!.origin).toBe("human");
+    expect(p[1]!.text).toBe("block text");
+    expect(p[1]!.origin).toBe("task_notification");
+    const sub = await parse(lines, true);
+    expect(sub.meta.timeline!.filter((e) => e.kind === "prompt")).toHaveLength(0);
+  });
+
+  test("compaction events referenced and segments from cost-state", async () => {
+    const { meta } = await parse([
+      { type: "system", subtype: "compact_boundary", timestamp: "2025-01-01T02:00:00.000Z", compactMetadata: { trigger: "auto", preTokens: 900, postTokens: 100, durationMs: 5 } },
+      { type: "cost-state", startTime: Date.parse("2025-01-01T00:30:00.000Z"), totalCostUSD: 1 },
+    ]);
+    const c = meta.timeline!.find((e) => e.kind === "compaction")!;
+    expect(c).toMatchObject({ ts: "2025-01-01T02:00:00.000Z", trigger: "auto", preTokens: 900, postTokens: 100 });
+    expect(meta.timeline!.find((e) => e.kind === "segment")!.ts).toBe("2025-01-01T00:30:00.000Z");
+    expect(meta.timeline!.map((e) => e.kind)).toEqual(["segment", "compaction"]);
+  });
+});

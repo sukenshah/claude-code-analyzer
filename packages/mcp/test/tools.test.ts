@@ -414,6 +414,28 @@ describe("get_session_list", () => {
 
 // ─── get_session_detail ──────────────────────────────────────────────────────
 
+describe("get_session_detail timeline", () => {
+  test("shows recaps, titles and prompt count only", async () => {
+    const server = new MockServer();
+    registerTools(server as unknown as McpServer);
+    const session = makeSession({
+      sessionId: "tl-session-0001",
+      meta: { ...EMPTY_META, timeline: [
+        { ts: "2025-01-01T00:00:00.000Z", kind: "prompt", promptId: "p1", text: "SECRETPROMPT" },
+        { ts: "2025-01-01T00:01:00.000Z", kind: "title", text: "My title" },
+        { ts: "2025-01-01T01:00:00.000Z", kind: "recap", text: "Recap body" },
+      ] },
+    });
+    const project = makeProject({ sessions: [session], sessionCount: 1 });
+    setCachedResult(makeResult({ sessions: new Map([[session.sessionId, session]]), projects: new Map([[project.projectKey, project]]) }));
+    const text = await server.text("get_session_detail", { session_id: "tl-session-0001", include_turns: false });
+    expect(text).toContain("Timeline: 1 prompts");
+    expect(text).toContain("title: My title");
+    expect(text).toContain("recap: Recap body");
+    expect(text).not.toContain("SECRETPROMPT");
+  });
+});
+
 describe("get_session_detail", () => {
   let server: MockServer;
   const sessionId = "session-aabbccdd-1234-5678-abcd-000000000001";

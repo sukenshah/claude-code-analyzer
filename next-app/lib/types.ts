@@ -28,6 +28,19 @@ export interface TurnRecord {
   thinkingTokens?: number;
 }
 
+export type TimelineEventKind = "recap" | "title" | "custom_title" | "agent_name" | "compaction" | "prompt" | "segment";
+
+export interface TimelineEvent {
+  ts: string;
+  kind: TimelineEventKind;
+  text?: string;
+  promptId?: string;
+  origin?: string;
+  trigger?: string;
+  preTokens?: number;
+  postTokens?: number;
+}
+
 export interface SessionMeta {
   aiTitle: string | null;
   entrypoint: string | null;
@@ -45,6 +58,7 @@ export interface SessionMeta {
   toolErrors?: Record<string, number>;
   permissionDenials?: Record<string, number>;
   reportedCost?: ReportedCost | null;
+  timeline?: TimelineEvent[];
 }
 
 export interface ReportedCost {

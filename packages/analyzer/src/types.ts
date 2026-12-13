@@ -129,6 +129,22 @@ export interface ReportedWindow {
   coveredThrough: string | null;
 }
 
+export type TimelineEventKind = "recap" | "title" | "custom_title" | "agent_name" | "compaction" | "prompt" | "segment";
+
+// One entry in a session's story, drawn from Claude Code's own records. `text` is truncated.
+export interface TimelineEvent {
+  ts: string;
+  kind: TimelineEventKind;
+  text?: string;
+  // prompt: promptId and origin (human, peer, task_notification, ...)
+  promptId?: string;
+  origin?: string;
+  // compaction: copied from the matching CompactEvent
+  trigger?: string;
+  preTokens?: number;
+  postTokens?: number;
+}
+
 export interface SessionMeta {
   aiTitle: string | null;
   entrypoint: string | null;
@@ -169,6 +185,8 @@ export interface SessionMeta {
   thinkingDrops?: ThinkingDropEvent[];
   // Where wall-clock time went: thinking, tool-input streaming, and derived tool execution.
   latency?: LatencyMeta;
+  // Recaps, title changes, agent names, compactions, prompt starts and process segments, ordered by time.
+  timeline?: TimelineEvent[];
 }
 
 // Latency for one thread kind. Main-thread files and subagent files are kept apart because

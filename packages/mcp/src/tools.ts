@@ -320,6 +320,21 @@ export function registerTools(server: McpServer): void {
         lines.push(`Turn duration median: ${(med / 1000).toFixed(1)}s  (${durs.length} turns timed)`);
       }
 
+      const tl = session.meta.timeline ?? [];
+      if (tl.length > 0) {
+        const clipT = (x: string | undefined, n: number) => { const v = (x ?? "").replace(/\s+/g, " ").trim(); return v.length > n ? v.slice(0, n - 1) + "…" : v; };
+        const when = (ts: string) => ts.slice(0, 16).replace("T", " ");
+        const prompts = tl.filter((e) => e.kind === "prompt").length;
+        lines.push(``, `Timeline: ${prompts} prompts`);
+        const titles = tl.filter((e) => e.kind === "title" || e.kind === "custom_title");
+        for (const e of titles.slice(-3)) lines.push(`  ${when(e.ts)}  ${e.kind === "custom_title" ? "custom title" : "title"}: ${clipT(e.text, 100)}`);
+        const names = [...new Set(tl.filter((e) => e.kind === "agent_name").map((e) => e.text))];
+        if (names.length) lines.push(`  agent name: ${names.map((n) => clipT(n, 60)).join(", ")}`);
+        const recaps = tl.filter((e) => e.kind === "recap");
+        for (const e of recaps.slice(-5)) lines.push(`  ${when(e.ts)}  recap: ${clipT(e.text, 300)}`);
+        if (recaps.length > 5) lines.push(`  (${recaps.length - 5} earlier recaps omitted)`);
+      }
+
       if (input.include_turns) {
         lines.push(``, `Per-Turn Breakdown:`);
         lines.push(`${"Turn".padEnd(4)}  ${"Time".padEnd(16)}  ${"Model".padEnd(20)}  In       Out      Cost`);

@@ -2,7 +2,7 @@ import { createReadStream } from "fs";
 import { createInterface } from "readline";
 import { calculateCost, estimateCacheMissCost } from "./cost.js";
 import { addReportedCost } from "./reconcile.js";
-import type { TurnRecord, ScanEntry, SessionMeta, LatencyMeta, LatencyPart, CompactEvent, ReportedCost } from "./types.js";
+import type { TurnRecord, ScanEntry, SessionMeta, LatencyMeta, LatencyPart, CompactEvent, ReportedCost, TimelineEvent } from "./types.js";
 
 interface RawUsage {
   input_tokens?: number;
@@ -26,6 +26,9 @@ interface RawLine {
   sessionId?: string;
   timestamp?: string;
   aiTitle?: string;
+  customTitle?: string;
+  agentName?: string;
+  isMeta?: boolean;
   entrypoint?: string;
   gitBranch?: string;
   permissionMode?: string;
@@ -102,6 +105,17 @@ export function unionMs(intervals: Array<[number, number]>): number {
   return total;
 }
 
+// Timeline bounds: text is truncated and the list capped so session meta stays small.
+export const TIMELINE_TEXT_MAX = 200;
+export const TIMELINE_RECAP_MAX = 800;
+export const TIMELINE_MAX_PROMPTS = 2000;
+export const TIMELINE_MAX_OTHER = 1000;
+
+function clip(t: string, max: number): string {
+  const s = t.replace(/\s+/g, " ").trim();
+  return s.length > max ? s.slice(0, max - 1) + "\u2026" : s;
+}
+
 // Tool-result gaps beyond this are session breaks / resumed sessions, not execution time.
 export const MAX_TOOL_EXEC_MS = 30 * 60 * 1000;
 
@@ -115,6 +129,7 @@ export function emptyMeta(): SessionMeta {
     reportedCost: null,
     thinkingDrops: [],
     latency: emptyLatency(),
+    timeline: [],
   };
 }
 
@@ -185,6 +200,11 @@ export async function parseFile(entry: ScanEntry): Promise<{ turns: TurnRecord[]
   // cost-state is cumulative within one process; keep the latest record per startTime.
   const costBySegment = new Map<string, ReportedCost>();
   let lastSeenTimestamp: string | null = null;
+  const timeline: TimelineEvent[] = [];
+  const seenPrompts = new Set<string>();
+  let promptEvents = 0, otherEvents = 0;
+  const lastTitle: Record<string, string> = {};
+  const pushOther = (ev: TimelineEvent) => { if (otherEvents++ < TIMELINE_MAX_OTHER) timeline.push(ev); };
 
   const rl = createInterface({
     input: createReadStream(entry.filePath, { encoding: "utf-8" }),
@@ -203,6 +223,16 @@ export async function parseFile(entry: ScanEntry): Promise<{ turns: TurnRecord[]
     // Session-level metadata
     if (parsed.type === "ai-title" && parsed.aiTitle && !meta.aiTitle) {
       meta.aiTitle = parsed.aiTitle;
+    }
+    for (const [type, field, kind] of [["ai-title", "aiTitle", "title"], ["custom-title", "customTitle", "custom_title"], ["agent-name", "agentName", "agent_name"]] as const) {
+      const v = parsed.type === type ? parsed[field] : undefined;
+      if (typeof v === "string" && v.trim() && lastTitle[kind] !== v) {
+        lastTitle[kind] = v;
+        pushOther({ ts: parsed.timestamp ?? lastSeenTimestamp ?? "", kind, text: clip(v, TIMELINE_TEXT_MAX) });
+      }
+    }
+    if (parsed.type === "system" && parsed.subtype === "away_summary" && typeof parsed.content === "string" && parsed.content.trim()) {
+      pushOther({ ts: parsed.timestamp ?? lastSeenTimestamp ?? "", kind: "recap", text: clip(parsed.content, TIMELINE_RECAP_MAX) });
     }
     if (parsed.entrypoint && !meta.entrypoint) {
       meta.entrypoint = parsed.entrypoint;
@@ -301,6 +331,18 @@ export async function parseFile(entry: ScanEntry): Promise<{ turns: TurnRecord[]
       const isToolResult = Array.isArray(content) && content.some((b) => b.type === "tool_result");
       if (typeof parsed.promptId === "string" && parsed.promptId) {
         lastPromptId = parsed.promptId;
+        if (!isToolResult && !parsed.isMeta && !entry.isSubagent && !seenPrompts.has(parsed.promptId)) {
+          seenPrompts.add(parsed.promptId);
+          const text = typeof content === "string" ? content
+            : Array.isArray(content) ? content.filter((b) => b.type === "text" && typeof b.text === "string").map((b) => b.text).join(" ") : "";
+          if (promptEvents++ < TIMELINE_MAX_PROMPTS) {
+            timeline.push({
+              ts: parsed.timestamp ?? lastSeenTimestamp ?? "", kind: "prompt", promptId: parsed.promptId,
+              origin: normaliseOrigin(parsed.turnOrigin) ?? normaliseOrigin(parsed.origin) ?? undefined,
+              text: clip(text, TIMELINE_TEXT_MAX),
+            });
+          }
+        }
         if (!isToolResult && !originByPrompt.has(parsed.promptId)) {
           const o = normaliseOrigin(parsed.turnOrigin) ?? normaliseOrigin(parsed.origin);
           if (o) originByPrompt.set(parsed.promptId, o);
@@ -469,6 +511,14 @@ export async function parseFile(entry: ScanEntry): Promise<{ turns: TurnRecord[]
 
   for (const t of turns) if (t.messageId) t.toolUseCount = toolUseByMsg.get(t.messageId) ?? 0;
   meta.mcpTools = [...mcpToolSet];
+  for (const c of meta.compactEvents) {
+    timeline.push({ ts: c.timestamp, kind: "compaction", trigger: c.trigger, preTokens: c.preTokens, postTokens: c.postTokens });
+  }
+  for (const rc of costBySegment.values()) {
+    const start = rc.windows[0]?.start;
+    if (start) timeline.push({ ts: start, kind: "segment" });
+  }
+  meta.timeline = timeline.sort((a, b) => a.ts.localeCompare(b.ts));
   meta.reportedCost = [...costBySegment.values()].reduce<ReportedCost | null>((acc, r) => addReportedCost(acc, r), null);
   lat.toolExecWallMs = unionMs(toolExecIntervals);
   return { turns, meta };

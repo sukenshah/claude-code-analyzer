@@ -1838,3 +1838,21 @@ code {
   text-align: center;
   line-height: 1.3;
 }
+
+/* ── Session story timeline ───────────────────────────────────── */
+.story-timeline { list-style: none; margin: 0 0 12px; padding-left: 4px; border-left: 2px solid var(--border); }
+.story-item { position: relative; display: flex; gap: 10px; padding: 6px 0 6px 18px; }
+.story-dot {
+  position: absolute; left: -12px; top: 8px; width: 20px; height: 20px; border-radius: 50%;
+  display: flex; align-items: center; justify-content: center; font-size: 11px;
+  background: var(--bg3); border: 1px solid var(--border); color: var(--text2);
+}
+.story-body { min-width: 0; flex: 1; }
+.story-head { display: flex; gap: 8px; align-items: center; }
+.story-time { font-size: 11px; color: var(--text2); }
+.story-text { font-size: 13px; margin-top: 2px; overflow-wrap: anywhere; }
+.story-recap .story-dot { background: var(--accent); border-color: var(--accent); color: #fff; }
+.story-recap .story-body { background: var(--bg2); border-left: 3px solid var(--accent); border-radius: var(--radius); padding: 6px 10px; }
+.story-compaction .story-dot { border-color: var(--orange); color: var(--orange); }
+.story-prompt .story-text { color: var(--text2); }
+.story-title .story-dot, .story-custom_title .story-dot, .story-agent_name .story-dot { border-color: var(--purple); color: var(--purple); }
