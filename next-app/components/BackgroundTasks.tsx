@@ -1,128 +1,59 @@
-"use client";
-
-import { useState, useEffect } from "react";
 import Link from "next/link";
+import type { BackgroundAnalytics as Analytics, BackgroundKindRow, BackgroundTaskRow, JobRollupRow } from "@claude-analyzer/analyzer";
+import { Badge, Card, DataTable, EmptyState, Grid, Skeleton, type BadgeTone, type Column } from "@/components/ui";
+import { fmtCost, sessionHref, type SliceProps } from "./insights/shared";
+import s from "./insights/Insights.module.css";
 
-interface KindRow { kind: string; count: number; completed: number; failed: number; running: number; medianMs: number; p90Ms: number }
-interface TaskRow { id: string; sessionId: string; projectName: string; kind: string; status: string; startTs?: string; durationMs?: number; description?: string }
-interface OriginCost { prompts: number; cost: number; avgCostPerPrompt: number }
-interface JobRow { key: string; name: string; schedule?: string; state?: string; enabled?: boolean; recurring?: boolean; lastRun?: string; fires: number; lastFire?: string; cost: number; inJobsDir: boolean }
-interface Analytics {
-  sessionsInScope: number; sessionsWithTasks: number; totalTasks: number; successRate: number | null;
-  duration: { count: number; medianMs: number; p90Ms: number; totalMs: number };
-  byKind: KindRow[]; taskNotificationPrompts: OriginCost; scheduledPrompts: OriginCost; totalFires: number;
-  jobs: JobRow[]; tasks: TaskRow[];
-}
-
-function fmtCost(n: number): string {
-  if (n > 0 && n < 0.005) return "<$0.01";
-  return `$${n.toFixed(2)}`;
-}
 function fmtDur(ms: number): string {
-  if (ms >= 60000) return `${(ms / 60000).toFixed(1)}m`;
-  return `${(ms / 1000).toFixed(1)}s`;
+  return ms >= 60000 ? `${(ms / 60000).toFixed(1)}m` : `${(ms / 1000).toFixed(1)}s`;
 }
+const stamp = (iso?: string) => iso?.slice(0, 16).replace("T", " ") ?? "n/a";
+const statusTone = (st: string): BadgeTone => (st === "completed" ? "good" : st === "failed" ? "bad" : st === "running" ? "accent" : "neutral");
 
-/** Background shell/agent tasks, scheduled fires and jobs, with the cost of the prompts they trigger. */
-export function BackgroundTasks() {
-  const [data, setData] = useState<Analytics | null>(null);
-  const [error, setError] = useState<string | null>(null);
+/** Background shell/agent tasks, scheduled jobs and recent tasks. */
+export function BackgroundTasks({ data, error }: SliceProps<Analytics>) {
+  const kindCols: Column<BackgroundKindRow>[] = [
+    { key: "k", header: "Kind", render: (r) => r.kind },
+    { key: "n", header: "Tasks", numeric: true, render: (r) => r.count.toLocaleString() },
+    { key: "c", header: "Completed", numeric: true, render: (r) => r.completed.toLocaleString() },
+    { key: "f", header: "Failed", numeric: true, render: (r) => (r.failed > 0 ? <span className={s.bad}>{r.failed}</span> : "0") },
+    { key: "r", header: "Running", numeric: true, render: (r) => r.running.toLocaleString() },
+    { key: "m", header: "Median", numeric: true, render: (r) => (r.medianMs ? fmtDur(r.medianMs) : "n/a") },
+    { key: "p", header: "p90", numeric: true, render: (r) => (r.p90Ms ? fmtDur(r.p90Ms) : "n/a") },
+  ];
+  const jobCols: Column<JobRollupRow>[] = [
+    { key: "j", header: "Job", truncate: true, render: (j) => <>{j.name}{!j.inJobsDir && <span className={s.small}> (log only)</span>}</> },
+    { key: "s", header: "Schedule", render: (j) => <span className={s.mono}>{j.schedule ?? "n/a"}</span> },
+    { key: "st", header: "State", render: (j) => `${j.state ?? (j.recurring === false ? "one-shot" : j.recurring ? "recurring" : "n/a")}${j.enabled === false ? " (disabled)" : ""}` },
+    { key: "f", header: "Fires", numeric: true, render: (j) => j.fires.toLocaleString() },
+    { key: "l", header: "Last run", numeric: true, render: (j) => stamp(j.lastFire ?? j.lastRun) },
+    { key: "c", header: "Cost", numeric: true, strong: true, render: (j) => fmtCost(j.cost) },
+  ];
+  const taskCols: Column<BackgroundTaskRow>[] = [
+    { key: "t", header: "Task", truncate: true, render: (t) => <>{t.description ?? <span className={s.mono}>{t.id.slice(0, 8)}</span>} · <Link className={s.link} href={sessionHref(t.sessionId)}>session</Link></> },
+    { key: "k", header: "Kind", render: (t) => t.kind },
+    { key: "s", header: "Status", render: (t) => <Badge tone={statusTone(t.status)}>{t.status}</Badge> },
+    { key: "d", header: "Duration", numeric: true, render: (t) => (t.durationMs != null ? fmtDur(t.durationMs) : "n/a") },
+    { key: "st", header: "Started", numeric: true, render: (t) => stamp(t.startTs) },
+  ];
 
-  useEffect(() => {
-    fetch("/api/background")
-      .then((r) => r.json())
-      .then((d) => (d.error ? setError(d.error) : setData(d)))
-      .catch((e) => setError(String(e)));
-  }, []);
-
-  const empty = data && data.totalTasks === 0 && data.totalFires === 0 && data.jobs.length === 0
-    && data.taskNotificationPrompts.prompts === 0 && data.scheduledPrompts.prompts === 0;
-
+  if (error) return <Card><EmptyState error title="Could not load background tasks">{error}</EmptyState></Card>;
+  if (!data) return <Card title="Background tasks"><Skeleton lines={5} height={18} /></Card>;
+  const empty = data.totalTasks === 0 && data.totalFires === 0 && data.jobs.length === 0 && data.taskNotificationPrompts.prompts === 0 && data.scheduledPrompts.prompts === 0;
+  if (empty) return <Card title="Background tasks and scheduling"><EmptyState compact title="No background or scheduled activity found" /></Card>;
   return (
-    <section className="card">
-      <h2>Background tasks &amp; scheduling</h2>
-      <p className="section-desc">
-        Background shell and agent tasks, scheduled task fires, and jobs from ~/.claude/jobs. Cost covers the prompts
-        started by task notifications and scheduled fires.
-      </p>
-      {error && <p className="method-note">Could not load: {error}</p>}
-      {!error && !data && <p className="method-note">Loading…</p>}
-      {empty && <p className="method-note">No background task or scheduled activity found.</p>}
-      {data && !empty && (
-        <>
-          <div className="stat-grid">
-            <div className="stat-card">
-              <span className="stat-value">{data.totalTasks}</span>
-              <span className="stat-label">Background tasks</span>
-              <span className="stat-sub">
-                {data.successRate != null ? `${(data.successRate * 100).toFixed(0)}% success` : "no finished tasks"}
-                {data.duration.count > 0 ? ` · median ${fmtDur(data.duration.medianMs)}, p90 ${fmtDur(data.duration.p90Ms)}` : ""}
-              </span>
-            </div>
-            <div className="stat-card">
-              <span className="stat-value">{fmtCost(data.taskNotificationPrompts.cost)}</span>
-              <span className="stat-label">Task-notification prompts</span>
-              <span className="stat-sub">{data.taskNotificationPrompts.prompts} prompts</span>
-            </div>
-            <div className="stat-card">
-              <span className="stat-value">{fmtCost(data.scheduledPrompts.cost)}</span>
-              <span className="stat-label">Scheduled prompts</span>
-              <span className="stat-sub">{data.scheduledPrompts.prompts} prompts · {data.totalFires} fires</span>
-            </div>
-          </div>
-
-          {data.byKind.length > 0 && (
-            <table className="table">
-              <thead><tr><th>Kind</th><th>Tasks</th><th>Completed</th><th>Failed</th><th>Running</th><th>Median</th><th>p90</th></tr></thead>
-              <tbody>
-                {data.byKind.map((k) => (
-                  <tr key={k.kind}>
-                    <td>{k.kind}</td><td>{k.count}</td><td>{k.completed}</td><td>{k.failed}</td><td>{k.running}</td>
-                    <td>{k.medianMs ? fmtDur(k.medianMs) : "-"}</td><td>{k.p90Ms ? fmtDur(k.p90Ms) : "-"}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          )}
-
-          {data.jobs.length > 0 && (
-            <table className="table">
-              <thead><tr><th>Job</th><th>Schedule</th><th>State</th><th>Fires</th><th>Last run</th><th>Cost</th></tr></thead>
-              <tbody>
-                {data.jobs.slice(0, 15).map((j) => (
-                  <tr key={j.key}>
-                    <td>{j.name}{!j.inJobsDir && <span className="method-note"> (log only)</span>}</td>
-                    <td className="mono">{j.schedule ?? "-"}</td>
-                    <td>{j.state ?? (j.recurring === false ? "one-shot" : j.recurring ? "recurring" : "-")}{j.enabled === false ? " (disabled)" : ""}</td>
-                    <td>{j.fires}</td>
-                    <td>{(j.lastFire ?? j.lastRun)?.slice(0, 16).replace("T", " ") ?? "-"}</td>
-                    <td>{fmtCost(j.cost)}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          )}
-
-          {data.tasks.length > 0 && (
-            <table className="table">
-              <thead><tr><th>Recent task</th><th>Kind</th><th>Status</th><th>Duration</th><th>Started</th></tr></thead>
-              <tbody>
-                {data.tasks.slice(0, 15).map((t) => (
-                  <tr key={`${t.sessionId}-${t.id}`}>
-                    <td>
-                      {t.description ?? <span className="mono">{t.id.slice(0, 8)}</span>} ·{" "}
-                      <Link href={`/session/${encodeURIComponent(t.sessionId)}`} className="project-link">session</Link>
-                    </td>
-                    <td>{t.kind}</td><td>{t.status}</td>
-                    <td>{t.durationMs != null ? fmtDur(t.durationMs) : "-"}</td>
-                    <td>{t.startTs?.slice(0, 16).replace("T", " ") ?? "-"}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          )}
-        </>
+    <Grid>
+      {data.byKind.length > 0 && (
+        <Card span={12} title="Tasks by kind" subtitle="Background shell and agent tasks (task_status attachments). All time.">
+          <DataTable caption="Background tasks by kind" columns={kindCols} rows={data.byKind} rowKey={(r) => r.kind} />
+        </Card>
       )}
-    </section>
+      <Card span={12} title="Scheduled jobs" subtitle="Jobs from ~/.claude/jobs plus fires seen in logs" meta={data.jobs.length > 15 ? "Top 15" : undefined}>
+        <DataTable caption="Scheduled jobs" columns={jobCols} rows={data.jobs.slice(0, 15)} rowKey={(j) => j.key} empty={<EmptyState compact title="No scheduled jobs" />} />
+      </Card>
+      <Card span={12} title="Recent tasks" meta={data.tasks.length > 15 ? "Latest 15" : undefined}>
+        <DataTable caption="Recent background tasks" columns={taskCols} rows={data.tasks.slice(0, 15)} rowKey={(t) => `${t.sessionId}-${t.id}`} empty={<EmptyState compact title="No background tasks" />} />
+      </Card>
+    </Grid>
   );
 }

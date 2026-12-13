@@ -1,0 +1,34 @@
+/* Shared styles for the cards in components/insights/. Tokens only. */
+.note { font-size: var(--fs-sm); color: var(--muted); margin: 0 0 var(--sp-3); line-height: 1.5; }
+.small { font-size: var(--fs-xs); color: var(--muted); }
+.muted { color: var(--muted); }
+.mono { font-family: var(--mono); }
+.num { font-variant-numeric: tabular-nums; }
+.link { color: var(--accent); text-decoration: none; }
+.link:hover { text-decoration: underline; }
+.sub { margin: var(--sp-4) 0 var(--sp-2); font-size: var(--fs-md); font-weight: var(--fw-semibold); color: var(--text); }
+.sub:first-child { margin-top: 0; }
+.warn { color: var(--warn); font-weight: var(--fw-semibold); }
+.bad { color: var(--bad); font-weight: var(--fw-semibold); }
+.good { color: var(--good); font-weight: var(--fw-semibold); }
+.stack { display: flex; flex-direction: column; gap: var(--sp-4); }
+.toolbar { display: flex; justify-content: flex-end; }
+
+.kv { display: grid; grid-template-columns: 1fr auto; gap: var(--sp-2) var(--sp-4); margin: 0; font-size: var(--fs-md); }
+.kv dt { color: var(--text2); }
+.kv dd { margin: 0; text-align: right; font-variant-numeric: tabular-nums; font-weight: var(--fw-semibold); color: var(--text); }
+
+.splitbar { display: flex; height: 12px; border-radius: var(--radius-pill); overflow: hidden; background: var(--surface2); }
+.splitbar span { display: block; height: 100%; }
+.legend { display: flex; flex-wrap: wrap; gap: var(--sp-2) var(--sp-6); margin-top: var(--sp-3); font-size: var(--fs-sm); color: var(--text2); font-variant-numeric: tabular-nums; }
+.swatch { display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin-right: var(--sp-2); }
+.c1 { background: var(--m1); }
+.c2 { background: var(--m2); }
+.c3 { background: var(--m3); }
+.c4 { background: var(--m4); }
+
+.select { font: inherit; font-size: var(--fs-sm); color: var(--text); background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); padding: var(--sp-1) var(--sp-2); }
+.control { display: inline-flex; align-items: center; gap: var(--sp-2); font-size: var(--fs-sm); color: var(--muted); }
+.summaryRow { display: flex; flex-wrap: wrap; gap: var(--sp-2) var(--sp-4); align-items: baseline; margin-top: var(--sp-3); padding-top: var(--sp-3); border-top: 1px solid var(--border); font-size: var(--fs-md); font-variant-numeric: tabular-nums; }
+.two { display: grid; grid-template-columns: 1fr 1fr; gap: var(--sp-6); }
+@media (max-width: 700px) { .two { grid-template-columns: 1fr; } }

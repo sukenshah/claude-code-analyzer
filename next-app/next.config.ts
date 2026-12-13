@@ -6,6 +6,7 @@ const nextConfig: NextConfig = {
   async redirects() {
     return [
       { source: "/compaction", destination: "/context?tab=compaction", permanent: false },
+      { source: "/efficiency", destination: "/spend", permanent: false },
       { source: "/context-limit", destination: "/context?tab=limits", permanent: false },
     ];
   },
