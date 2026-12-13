@@ -15,6 +15,7 @@ export interface CostBreakdown {
 
 export interface TurnRecord {
   uuid: string;
+  promptId?: string;
   parentUuid: string | null;
   sessionId: string;
   projectKey: string;
@@ -59,6 +60,18 @@ export interface SessionMeta {
   permissionDenials?: Record<string, number>;
   reportedCost?: ReportedCost | null;
   timeline?: TimelineEvent[];
+  artifacts?: ArtifactMeta[];
+}
+
+export interface ArtifactMeta {
+  slug: string;
+  title?: string;
+  url?: string;
+  firstTs: string;
+  lastTs: string;
+  versions: number;
+  actions: Record<string, number>;
+  promptIds: string[];
 }
 
 export interface ReportedCost {

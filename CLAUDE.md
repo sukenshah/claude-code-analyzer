@@ -18,7 +18,7 @@ Local app to inspect Claude Code JSONL session logs for token usage and cost per
 
 ```
 packages/analyzer/   Core JSONL parser + SQLite cache (~/.claude-analyzer/cache.db)
-packages/mcp/        MCP server (17 tools, stdio transport)
+packages/mcp/        MCP server (18 tools, stdio transport)
 next-app/            Next.js app — API routes + React UI (localhost:3737)
 ```
 
@@ -68,8 +68,10 @@ To use from another project, add to their `.mcp.json`:
 - `get_subagent_analytics` — subagent cost by type, requested vs actual model, mismatches, no-finished-flag agents, top agents (reads agent `.meta.json`)
 - `get_cost_reconciliation` — computed cost vs Claude Code's self-reported cost (cost-state), per model and per session drift
 - `get_skill_analytics` — skill/plugin ROI: invocations, cost of prompts that used each skill, plugin rollup, skill-listing context overhead, listed-but-never-invoked skills
+- `get_artifact_analytics` — artifact tracking: published pages/docs per session, versions, cost of the prompts that produced them
 - `get_memory_overview` — auto-memory per project: counts by type, token size, index tokens per session, dead links / unindexed memories
 - `refresh_cache` — re-scan JSONL files
+
 
 ## Skill
 
@@ -115,6 +117,7 @@ JSONL files read from `~/.claude/projects/`. Cache stored at `~/.claude-analyzer
 - **Session quality**: the composite of success rate, friction, interruptions, outcome/helpfulness distributions, and feature adoption derived from facet + session-meta files.
 - **Session timeline**: `SessionMeta.timeline`, a time-ordered list of `TimelineEvent`s telling a session's story: `recap` (system `away_summary` text Claude Code writes when the user returns), `title` / `custom_title` / `agent_name` (recorded when the value changes; those records carry no timestamp, so they take the latest preceding record's), `compaction` (copied from `CompactEvent`), `prompt` (first user-typed or peer/notification line per `promptId`, text truncated to 200 chars; subagent files and `isMeta` lines excluded, capped at 300) and `segment` (a `cost-state` process start, i.e. a resume). Shown on the session page as "Session story" and as a short section in `get_session_detail`.
 - **SessionMeta**: metadata parsed from a session log's headers — AI title, entrypoint, git branch, permission mode, version, MCP tools, tool-call counts, compaction events, limit-hit count.
+- **Artifact tracking**: `SessionMeta.artifacts` (merged by slug, or URL when only the short id was seen), built by `buildArtifactAnalytics` and shown on `/efficiency` plus a per-session list. Sources: `mcp__claude-artifacts__*` tool_use calls (`publish_version`/`publish_files` = publish, `edit_version` = edit, `create_from_type` = create; each successful call is one version, slug/url read from the tool_result since create_from_type's input `slug` is the type), `Artifact` tool opens, and `frame-link` records carrying a `frameUrl`; titles also from `artifact-comment-monitor`. Cost = turn costs (incl. subagents) of the distinct prompts that touched the artifact; overlaps across artifacts, `totalCost` is de-duplicated.
 - **Skill analytics**: skill/plugin ROI from `SessionMeta.skills`, built by `buildSkillAnalytics` and shown on `/efficiency`. Invocations come from `Skill` tool calls (`source: tool`) and `invoked_skills` attachments (`source: attachment`, a cumulative snapshot re-sent after compaction, so counted once per session+skill and only when no tool call exists, e.g. slash commands). Plugin is the prefix of `plugin:skill`, else `builtin`/`user`. Skill cost = turn costs (incl. subagents) of the distinct prompts (`promptId`) that invoked it; overlaps across skills. The `skill_listing` attachment is the available-skills list in context: overhead = largest listing chars / `CHARS_PER_TOKEN` per session, priced as cache-write once + cache-read per later turn; listed-never-invoked comes from its `names`.
 - **Spend trend**: daily burn rate with week-over-week change and projected monthly spend.
 - **Subagent analytics**: per-subagent stats joining each `agent-<id>.meta.json` (agentType, description, requested `model`, `pickedEffortModel`, `requestShape`, `finished`) with that agent's turns. *Model mismatch*: a concrete requested model (alias like `sonnet` or full id) not contained in any model the agent actually used (`inherit`/absent never mismatch). *No finished flag*: meta lacks `finished: true` — unknown (older version or never finished), not "failed".

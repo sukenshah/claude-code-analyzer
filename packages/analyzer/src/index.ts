@@ -8,7 +8,7 @@ import type { SubagentInfo } from "./subagents.js";
 import type { TurnRecord, SessionRecord, ProjectRecord, GlobalSummary, SessionMeta } from "./types.js";
 
 export type { TurnRecord, SessionRecord, ProjectRecord, GlobalSummary };
-export type { TokenUsage, CostBreakdown, DailyStats, ScanEntry, ClaudeMdFile, ClaudeMdSummary, SessionMeta, CompactEvent, ReportedCost, ReportedModelCost, ReportedWindow, ThinkingDropEvent, LatencyMeta, LatencyPart, TimelineEvent, TimelineEventKind, SkillMeta, SkillInvocation, SkillListingMeta, SkillInvocationSource, InstructionLoad, InstructionKind, InstructionScope, InstructionTrigger } from "./types.js";
+export type { TokenUsage, CostBreakdown, DailyStats, ScanEntry, ClaudeMdFile, ClaudeMdSummary, SessionMeta, CompactEvent, ReportedCost, ReportedModelCost, ReportedWindow, ThinkingDropEvent, LatencyMeta, LatencyPart, TimelineEvent, TimelineEventKind, SkillMeta, ArtifactMeta, SkillInvocation, SkillListingMeta, SkillInvocationSource, InstructionLoad, InstructionKind, InstructionScope, InstructionTrigger } from "./types.js";
 export { calculateCost, sumUsage, sumCost, formatCost, estimateCacheMissCost, getModelPricing, isKnownModel, simulateCost } from "./cost.js";
 export type { ModelPricing, CacheSplit } from "./cost.js";
 export { buildEfficiencyInsights } from "./analytics.js";
@@ -17,6 +17,8 @@ export { buildSubagentInfos, buildSubagentAnalytics, readSubagentMeta, isModelMi
 export type { SubagentInfo, SubagentMetaFile, SubagentAnalytics } from "./subagents.js";
 export { buildSkillAnalytics } from "./skills.js";
 export type { SkillAnalytics, SkillRow, SkillPluginRow, SkillListingOverhead, UnusedSkillRow } from "./skills.js";
+export { buildArtifactAnalytics } from "./artifacts.js";
+export type { ArtifactAnalytics, ArtifactRow, ArtifactSessionRow } from "./artifacts.js";
 export { skillPlugin } from "./parser.js";
 export { buildInstructionLoadAnalytics } from "./instruction-loads.js";
 export type { InstructionLoadAnalytics, InstructionFileRow, ProjectInstructionLoads } from "./instruction-loads.js";

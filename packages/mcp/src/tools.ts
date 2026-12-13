@@ -3,7 +3,7 @@ import { join } from "path";
 import { homedir } from "os";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
-import { analyze, formatCost, simulateCost, isKnownModel, getActiveSessions, buildEfficiencyInsights, buildCostReconciliation, buildSubagentAnalytics, buildSkillAnalytics, buildInstructionLoadAnalytics, readProjectMemory, resolveClaudeProjectsDir, getProjectName } from "@claude-analyzer/analyzer";
+import { analyze, formatCost, simulateCost, isKnownModel, getActiveSessions, buildEfficiencyInsights, buildCostReconciliation, buildSubagentAnalytics, buildSkillAnalytics, buildArtifactAnalytics, buildInstructionLoadAnalytics, readProjectMemory, resolveClaudeProjectsDir, getProjectName } from "@claude-analyzer/analyzer";
 import type { AnalysisResult } from "@claude-analyzer/analyzer";
 
 let cachedResult: AnalysisResult | null = null;
@@ -1322,6 +1322,42 @@ export function registerTools(server: McpServer): void {
         ``,
         `Listed but never invoked (${a.neverInvoked.length}):`,
         ...(unused.length ? unused : ["  (none)"]),
+      ].join("\n");
+      return { content: [{ type: "text", text }] };
+    }
+  );
+
+  // ── get_artifact_analytics ───────────────────────────────────────────────────
+
+  server.registerTool(
+    "get_artifact_analytics",
+    {
+      description:
+        "Artifact tracking: published pages/docs Claude created or edited via artifact tools (publish/edit/create calls and " +
+        "frame-links) -- sessions that touched each, versions published, and the cost of the prompts that produced them.",
+      inputSchema: {
+        project: z.string().optional().describe("Project name/path substring to filter. Omit for all projects."),
+        days: z.number().optional().default(0).describe("Lookback window in days by session last activity (default 0 = all time)."),
+        limit: z.number().optional().default(20).describe("Max artifacts to list (default 20)."),
+      },
+    },
+    async (input) => {
+      const result = await getResult();
+      const a = buildArtifactAnalytics(result.sessions.values(), { days: input.days, project: input.project, limit: input.limit });
+      if (a.sessionsInScope === 0) return { content: [{ type: "text", text: "No sessions found in scope." }] };
+      const rows = a.artifacts.map((r) => {
+        const acts = Object.entries(r.actions).map(([k, v]) => `${k}:${v}`).join(" ");
+        return `  ${(r.title ?? r.slug).slice(0, 40).padEnd(40)} ${String(r.versions).padStart(4)} ver  ${String(r.sessions).padStart(3)} sess  ${formatCost(r.cost).padStart(10)}  ${formatCost(r.costPerVersion)}/ver  [${acts}]`;
+      });
+      const text = [
+        `Artifact Tracking${input.project ? ` (project: ${input.project})` : ""}${input.days ? ` (last ${input.days}d)` : ""}`,
+        ``,
+        `Sessions:   ${a.sessionsInScope} (${a.sessionsWithArtifacts} touched an artifact)`,
+        `Artifacts:  ${a.totalArtifacts}, ${a.totalVersions} versions`,
+        `Prompts:    ${a.totalPrompts} producing prompts, ${formatCost(a.totalCost)} total (de-duplicated)`,
+        ``,
+        `Artifacts by producing-prompt cost (per-artifact costs overlap when a prompt touched several):`,
+        ...(rows.length ? rows : ["  (none)"]),
       ].join("\n");
       return { content: [{ type: "text", text }] };
     }

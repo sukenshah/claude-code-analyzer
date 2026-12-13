@@ -204,10 +204,10 @@ describe("cutoffDate", () => {
 // ─── Tool registration ────────────────────────────────────────────────────────
 
 describe("registerTools", () => {
-  test("registers exactly 17 tools", () => {
+  test("registers exactly 18 tools", () => {
     const server = new MockServer();
     registerTools(server as unknown as McpServer);
-    expect(server.registered().length).toBe(17);
+    expect(server.registered().length).toBe(18);
   });
 
   test("registers expected tool names, no forecast tool", () => {
@@ -231,6 +231,7 @@ describe("registerTools", () => {
     expect(names).toContain("get_subagent_analytics");
     expect(names).toContain("get_memory_overview");
     expect(names).toContain("get_skill_analytics");
+    expect(names).toContain("get_artifact_analytics");
     expect(names).not.toContain("get_cost_forecast");
   });
 });
@@ -804,6 +805,29 @@ describe("get_skill_analytics", () => {
     const server = new MockServer();
     registerTools(server as unknown as McpServer);
     expect(await server.text("get_skill_analytics", { days: 0, project: "zzz-none" })).toContain("No sessions");
+  });
+});
+
+describe("get_artifact_analytics", () => {
+  test("reports versions and producing-prompt cost", async () => {
+    const turn = makeTurn({ promptId: "p1" });
+    const artifacts = [{ slug: "11111111-2222-3333-4444-555555555555", title: "My Report", firstTs: "2024-06-15T10:00:00.000Z", lastTs: "2024-06-15T10:05:00.000Z", versions: 2, actions: { publish: 1, edit: 1 }, promptIds: ["p1"] }];
+    const session = makeSession({ turns: [turn], meta: { ...EMPTY_META, artifacts } });
+    const project = makeProject({ sessions: [session] });
+    setCachedResult(makeResult({ projects: new Map([[project.projectKey, project]]), sessions: new Map([[session.sessionId, session]]) }));
+    const server = new MockServer();
+    registerTools(server as unknown as McpServer);
+    const text = await server.text("get_artifact_analytics", { days: 0 });
+    expect(text).toContain("My Report");
+    expect(text).toMatch(/1 artifacts?|Artifacts:\s+1, 2 versions/);
+    expect(text).toContain("publish:1");
+  });
+
+  test("no sessions in scope", async () => {
+    setCachedResult(makeResult());
+    const server = new MockServer();
+    registerTools(server as unknown as McpServer);
+    expect(await server.text("get_artifact_analytics", { days: 0, project: "zzz-none" })).toContain("No sessions");
   });
 });
 

@@ -191,6 +191,23 @@ export interface SessionMeta {
   skills?: SkillMeta;
   // Instruction/memory files Claude Code actually injected (instructions + nested_memory attachments), deduped with counts.
   instructionLoads?: InstructionLoad[];
+  // Artifacts (published pages/docs) this session touched via artifact tools and frame-link records, keyed by slug.
+  artifacts?: ArtifactMeta[];
+}
+
+export interface ArtifactMeta {
+  // Artifact UUID when known (from publish/edit results), else the short id from a claude.ai/artifact/<id> URL.
+  slug: string;
+  title?: string;
+  url?: string;
+  firstTs: string;
+  lastTs: string;
+  // Successful publish/edit/create calls (each produces a version).
+  versions: number;
+  // Call counts by action: publish, edit, create, upload, copy, delete, open (Artifact tool), frame (frame-link).
+  actions: Record<string, number>;
+  // Prompts during which the artifact was touched (bounded).
+  promptIds: string[];
 }
 
 export type InstructionKind = "CLAUDE.md" | "CLAUDE.local.md" | "memory" | "rules" | "other";

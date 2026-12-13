@@ -286,6 +286,30 @@ export function SessionPage() {
         </div>
       </section>
 
+      {(session.meta.artifacts?.length ?? 0) > 0 && (
+        <section className="card">
+          <h2>Artifacts</h2>
+          <p className="section-desc">Published pages/docs this session produced, with the cost of the prompts that touched each.</p>
+          <table className="table">
+            <thead><tr><th>Artifact</th><th>Versions</th><th>Actions</th><th>Prompt cost</th></tr></thead>
+            <tbody>
+              {session.meta.artifacts!.map((a) => {
+                const ids = new Set(a.promptIds);
+                const cost = session.turns.reduce((s, t) => s + (t.promptId && ids.has(t.promptId) ? t.cost.totalCost : 0), 0);
+                return (
+                  <tr key={a.slug}>
+                    <td>{a.url ? <a href={a.url} target="_blank" rel="noreferrer">{a.title ?? a.slug}</a> : (a.title ?? <span className="mono">{a.slug}</span>)}</td>
+                    <td>{a.versions}</td>
+                    <td className="mono">{Object.entries(a.actions).map(([k, v]) => `${k}:${v}`).join(" ")}</td>
+                    <td>{fmtCost(cost)}</td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </section>
+      )}
+
       <SessionTimeline events={session.meta.timeline ?? []} startTs={session.firstTimestamp} />
 
       <section className="card">

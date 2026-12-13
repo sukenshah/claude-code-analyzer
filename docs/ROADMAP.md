@@ -109,8 +109,8 @@ Show Claude Code's self-reported session cost next to our computed cost; flag dr
 | 2.1 | Session timeline & recaps (was #6) | done | `system/away_summary`, `ai-title`, `custom-title`, `agent-name`, `last-prompt` |
 | 2.2 | Skill & plugin ROI (was #7) | done | `attachment/invoked_skills`, `skill_listing` |
 | 2.3 | Real CLAUDE.md load tracking (was #8) | done | `attachment/nested_memory`, `instructions` |
-| 2.4 | Artifact tracking (was #10) | todo | `frame-link`, `artifact-*` ledgers |
-| 2.5 | Prompt history search (was #11) | todo | `~/.claude/history.jsonl` |
+| 2.4 | Artifact tracking (was #10) | done | `frame-link`, `artifact-*` ledgers |
+| 2.5 | Prompt history search (was #11) | in progress | `~/.claude/history.jsonl` |
 | 2.6 | Background tasks & scheduling (was #9) — after 2.5 | todo | `attachment/task_status`, `system/scheduled_task_fire`, `session_cron_carry`, `~/.claude/jobs/*` |
 
 ---
@@ -167,3 +167,6 @@ chosen direction. Starts after Phase 3, or earlier if you want new pages built i
 
 ### Log — 2.3 Real CLAUDE.md load tracking
 - 2026-12-13: Shipped. `SessionMeta.instructionLoads` from `instructions` (files[] with type Project/AutoMem, reason compaction/session_start) and `nested_memory` attachments, schema 11. `buildInstructionLoadAnalytics`; actual-loads table on project page and Context Limit page; section in `get_context_limit_stats`. Real data: disk estimate overshoots (sums every CLAUDE.md within depth 4) — claude-code-analyzer −33%, earth-maps-portal −92%; maths-guru close (−7%). Caveat: per-session actual counts main-thread loads only.
+
+### Log — 2.4 Artifact tracking
+- 2026-12-13: Shipped. `SessionMeta.artifacts` from successful `mcp__claude-artifacts__*` results (slug/url/version from result JSON), `Artifact` opens, `frame-link` with `frameUrl`, titles from `artifact-comment-monitor`; schema 12. `artifact-autoreact-ledger` ignored (watched, not produced). `buildArtifactAnalytics`, MCP `get_artifact_analytics`, card on /efficiency + per-session table. Real data: 5 artifacts, 31 versions, 13 prompts ≈$19.6. Caveat: prompt cost includes read-only touches; Claude Docs tools not tracked.

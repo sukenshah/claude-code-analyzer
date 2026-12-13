@@ -3,7 +3,7 @@ import { createInterface } from "readline";
 import { calculateCost, estimateCacheMissCost } from "./cost.js";
 import { addReportedCost } from "./reconcile.js";
 import { CHARS_PER_TOKEN } from "./claude-md.js";
-import type { TurnRecord, ScanEntry, SessionMeta, LatencyMeta, LatencyPart, CompactEvent, ReportedCost, TimelineEvent, SkillInvocation, SkillMeta, InstructionLoad } from "./types.js";
+import type { ArtifactMeta, TurnRecord, ScanEntry, SessionMeta, LatencyMeta, LatencyPart, CompactEvent, ReportedCost, TimelineEvent, SkillInvocation, SkillMeta, InstructionLoad } from "./types.js";
 
 interface RawUsage {
   input_tokens?: number;
@@ -90,7 +90,7 @@ interface RawLine {
     id?: string;
     model?: string;
     usage?: RawUsage;
-    content?: string | Array<{ type?: string; text?: string; name?: string; id?: string; tool_use_id?: string; is_error?: boolean; input?: { skill?: unknown } }>;
+    content?: string | Array<{ type?: string; text?: string; name?: string; id?: string; tool_use_id?: string; is_error?: boolean; content?: unknown; input?: { skill?: unknown } }>;
     diagnostics?: RawDiagnostics;
   };
 }
@@ -131,6 +131,50 @@ export const MAX_TOOL_EXEC_MS = 30 * 60 * 1000;
 
 
 export const MAX_INSTRUCTION_LOADS = 200;
+export const MAX_ARTIFACTS = 100;
+export const MAX_ARTIFACT_PROMPTS = 50;
+
+const ARTIFACT_TOOL_ACTIONS: Record<string, string> = {
+  "mcp__claude-artifacts__publish_version": "publish",
+  "mcp__claude-artifacts__publish_files": "publish", "mcp__claude-artifacts__edit_version": "edit",
+  "mcp__claude-artifacts__create_from_type": "create", "mcp__claude-artifacts__upload_asset": "upload",
+  "mcp__claude-artifacts__copy_file": "copy", "mcp__claude-artifacts__copy_asset": "copy",
+  "mcp__claude-artifacts__delete_artifact": "delete",
+};
+const VERSIONING_ACTIONS = new Set(["publish", "edit", "create"]);
+const ARTIFACT_URL_ID = /\/artifact\/([A-Za-z0-9_-]+)/;
+
+/** Fold `b` into `a` (same artifact): sum counts, widen the time range, union prompts, keep first title/url. */
+function foldArtifact(a: ArtifactMeta, b: ArtifactMeta): void {
+  if (b.firstTs && (!a.firstTs || b.firstTs < a.firstTs)) a.firstTs = b.firstTs;
+  if (b.lastTs > a.lastTs) a.lastTs = b.lastTs;
+  a.versions += b.versions;
+  for (const [k, v] of Object.entries(b.actions)) a.actions[k] = (a.actions[k] ?? 0) + v;
+  for (const p of b.promptIds) if (a.promptIds.length < MAX_ARTIFACT_PROMPTS && !a.promptIds.includes(p)) a.promptIds.push(p);
+  a.title = a.title ?? b.title;
+  a.url = a.url ?? b.url;
+  // Prefer the UUID slug over a short URL id once known.
+  if (!/^[0-9a-f]{8}-/.test(a.slug) && /^[0-9a-f]{8}-/.test(b.slug)) a.slug = b.slug;
+}
+
+/** Merge artifact lists, matching entries by slug or by URL (a UUID-slug entry and a short-id entry share the URL). */
+export function mergeArtifactLists(...lists: Array<ArtifactMeta[] | undefined>): ArtifactMeta[] {
+  const out: ArtifactMeta[] = [];
+  for (const list of lists) {
+    for (const x of list ?? []) {
+      const hit = out.find((o) => o.slug === x.slug || (!!o.url && o.url === x.url));
+      if (hit) { foldArtifact(hit, { ...x, actions: { ...x.actions }, promptIds: [...x.promptIds] }); continue; }
+      if (out.length < MAX_ARTIFACTS) out.push({ ...x, actions: { ...x.actions }, promptIds: [...x.promptIds] });
+    }
+  }
+  return out.sort((a, b) => a.firstTs.localeCompare(b.firstTs));
+}
+
+function toolResultText(content: unknown): string {
+  if (typeof content === "string") return content;
+  if (Array.isArray(content)) return content.map((c) => (c && typeof c.text === "string" ? c.text : "")).join(" ");
+  return "";
+}
 
 /** Classify an instruction file by its path (basename / rules directory). */
 export function instructionKind(path: string): InstructionLoad["kind"] {
@@ -184,6 +228,7 @@ export function emptyMeta(): SessionMeta {
     timeline: [],
     skills: emptySkills(),
     instructionLoads: [],
+    artifacts: [],
   };
 }
 
@@ -271,6 +316,15 @@ export async function parseFile(entry: ScanEntry): Promise<{ turns: TurnRecord[]
   const skillNamesListed = new Set<string>();
   const attachmentSkillSeen = new Set<string>();
   const skillToolIds = new Set<string>();
+  const artifactEntries: ArtifactMeta[] = [];
+  const artifactPending = new Map<string, { action: string; slug?: string; title?: string; url?: string; ts: string; promptId: string | null }>();
+  const artifactTitles = new Map<string, string>();
+  const addArtifact = (slug: string, action: string, ts: string, promptId: string | null, extra: { title?: string; url?: string }) => {
+    artifactEntries.push({
+      slug, title: extra.title, url: extra.url, firstTs: ts, lastTs: ts,
+      versions: VERSIONING_ACTIONS.has(action) ? 1 : 0, actions: { [action]: 1 }, promptIds: promptId ? [promptId] : [],
+    });
+  };
   let lastPromptId: string | null = null;
   const originByPrompt = new Map<string, string>();
   const toolUseByMsg = new Map<string, number>();
@@ -295,6 +349,17 @@ export async function parseFile(entry: ScanEntry): Promise<{ turns: TurnRecord[]
       parsed = JSON.parse(line) as RawLine;
     } catch {
       continue;
+    }
+
+    if (parsed.type === "frame-link") {
+      const fl = parsed as unknown as { frameUrl?: unknown; title?: unknown };
+      if (typeof fl.frameUrl === "string") {
+        const id = ARTIFACT_URL_ID.exec(fl.frameUrl)?.[1];
+        if (id) addArtifact(id, "frame", parsed.timestamp ?? lastSeenTimestamp ?? "", null, { url: fl.frameUrl, title: typeof fl.title === "string" ? fl.title : undefined });
+      }
+    } else if (parsed.type === "artifact-comment-monitor") {
+      const arts = (parsed as unknown as { artifacts?: Record<string, { title?: unknown }> }).artifacts;
+      if (arts && typeof arts === "object") for (const [slug, v] of Object.entries(arts)) if (typeof v?.title === "string") artifactTitles.set(slug, v.title);
     }
 
     // Session-level metadata
@@ -478,6 +543,17 @@ export async function parseFile(entry: ScanEntry): Promise<{ turns: TurnRecord[]
       }
       if (Array.isArray(content)) {
         for (const block of content) {
+          if (block.type === "tool_result" && block.tool_use_id && artifactPending.has(block.tool_use_id)) {
+            const p = artifactPending.get(block.tool_use_id)!;
+            artifactPending.delete(block.tool_use_id);
+            if (block.is_error !== true) {
+              const text = toolResultText(block.content);
+              const resSlug = /"slug"\s*:\s*"([0-9a-f-]{36})"/.exec(text)?.[1];
+              const resUrl = /"url"\s*:\s*"(https:[^"]*\/artifact\/[^"]+)"/.exec(text)?.[1];
+              const slug = resSlug ?? p.slug;
+              if (slug) addArtifact(slug, p.action, parsed.timestamp ?? p.ts, p.promptId, { title: p.title, url: resUrl });
+            }
+          }
           if (block.type === "tool_result" && block.is_error === true) {
             const name = (block.tool_use_id && toolNameById.get(block.tool_use_id)) || "unknown";
             meta.toolErrors[name] = (meta.toolErrors[name] ?? 0) + 1;
@@ -526,6 +602,21 @@ export async function parseFile(entry: ScanEntry): Promise<{ turns: TurnRecord[]
         toolNameById.set(block.id, block.name);
         const ts = parsed.timestamp ? Date.parse(parsed.timestamp) : NaN;
         if (!Number.isNaN(ts)) toolTsById.set(block.id, ts);
+      }
+      if (block.id && ARTIFACT_TOOL_ACTIONS[block.name]) {
+        const inp = (block as { input?: Record<string, unknown> }).input ?? {};
+        const action = ARTIFACT_TOOL_ACTIONS[block.name]!;
+        artifactPending.set(block.id, {
+          action, ts: parsed.timestamp ?? lastSeenTimestamp ?? "", promptId: lastPromptId,
+          // create_from_type's `slug` names the type, not the artifact: the artifact slug only comes from the result.
+          slug: action !== "create" && typeof inp.slug === "string" ? inp.slug : undefined,
+          title: typeof inp.title === "string" ? inp.title : undefined,
+        });
+      } else if (block.name === "Artifact") {
+        const inp = (block as { input?: Record<string, unknown> }).input ?? {};
+        const url = typeof inp.url === "string" ? inp.url : undefined;
+        const id = url ? ARTIFACT_URL_ID.exec(url)?.[1] : undefined;
+        if (id) addArtifact(id, "open", parsed.timestamp ?? lastSeenTimestamp ?? "", lastPromptId, { url });
       }
       if (block.name === "Skill" && typeof block.input?.skill === "string" && block.input.skill && !(block.id && skillToolIds.has(block.id))) {
         if (block.id) skillToolIds.add(block.id);
@@ -633,6 +724,8 @@ export async function parseFile(entry: ScanEntry): Promise<{ turns: TurnRecord[]
 
   for (const t of turns) if (t.messageId) t.toolUseCount = toolUseByMsg.get(t.messageId) ?? 0;
   meta.mcpTools = [...mcpToolSet];
+  for (const e of artifactEntries) e.title = e.title ?? artifactTitles.get(e.slug);
+  meta.artifacts = mergeArtifactLists(artifactEntries);
   skills.listing.names = [...skillNamesListed];
   for (const c of meta.compactEvents) {
     timeline.push({ ts: c.timestamp, kind: "compaction", trigger: c.trigger, preTokens: c.preTokens, postTokens: c.postTokens });
