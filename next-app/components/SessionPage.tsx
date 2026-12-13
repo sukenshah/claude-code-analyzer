@@ -227,6 +227,14 @@ export function SessionPage() {
               <span className="meta-value">{fmtDurMs(medianOf(session.meta.turnDurationsMs ?? []))}</span>
             </div>
           )}
+          {session.meta.latency && (session.meta.latency.thinkingMs > 0 || session.meta.latency.toolExecMs > 0) && (
+            <div className="meta-row">
+              <span className="meta-label">Time</span>
+              <span className="meta-value">
+                thinking {fmtDurMs(session.meta.latency.thinkingMs)} · tool exec {fmtDurMs(session.meta.latency.toolExecMs)}
+              </span>
+            </div>
+          )}
           {session.meta.version && (
             <div className="meta-row">
               <span className="meta-label">Claude Code version</span>

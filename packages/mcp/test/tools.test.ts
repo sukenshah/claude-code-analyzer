@@ -722,3 +722,27 @@ describe("get_efficiency_insights thinking drops section", () => {
     expect(text).toMatch(/systemPromptChanged/);
   });
 });
+
+
+describe("get_efficiency_insights latency section", () => {
+  test("renders latency breakdown", async () => {
+    const server = new MockServer();
+    registerTools(server as unknown as McpServer);
+    const session = makeSession({
+      turns: [makeTurn({})],
+      meta: {
+        ...EMPTY_META,
+        turnDurationsMs: [3_600_000],
+        latency: {
+          thinkingMs: 900_000, thinkingBlocks: 3, toolInputStreamMs: 360_000, toolInputStreams: 2, toolExecMs: 1_800_000, toolExecCount: 4, toolExecIgnored: 1,
+          toolExecByTool: { Bash: { count: 4, totalMs: 1_800_000, maxMs: 900_000 } },
+        },
+      },
+    });
+    setCachedResult(makeResult({ sessions: new Map([[session.sessionId, session]]), allTurns: session.turns }));
+    const text = await server.text("get_efficiency_insights", {});
+    expect(text).toMatch(/Latency breakdown/);
+    expect(text).toMatch(/Tool execution:.*50%/);
+    expect(text).toMatch(/Bash/);
+  });
+});

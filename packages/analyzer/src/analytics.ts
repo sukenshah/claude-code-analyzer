@@ -80,6 +80,20 @@ export interface ThinkingDropSummary {
   topSessions: Array<{ sessionId: string; projectName: string; events: number; estWasteCost: number }>;
 }
 
+export interface LatencySummary {
+  thinkingMs: number;
+  toolInputStreamMs: number;
+  toolExecMs: number;
+  toolExecCount: number;
+  toolExecIgnored: number;
+  turnWallMs: number;
+  reported: { sessions: number; apiMs: number; toolMs: number; wallMs: number };
+  // Each component as % of turnWallMs (0 when there is no turn wall time).
+  shares: { thinking: number; toolInputStream: number; toolExec: number };
+  byTool: Array<{ tool: string; count: number; totalMs: number; avgMs: number; maxMs: number }>;
+  topSessions: Array<{ sessionId: string; projectName: string; thinkingMs: number; toolExecMs: number; turnWallMs: number }>;
+}
+
 export interface EfficiencyInsights {
   context: {
     medianTokens: number;
@@ -136,6 +150,8 @@ export interface EfficiencyInsights {
   };
   // Thinking-block drops caused by request-prefix changes, and the cache rebuilds they forced.
   thinkingDrops: ThinkingDropSummary;
+  // Where time goes: thinking, tool-input streaming, derived tool execution vs wall time.
+  latency: LatencySummary;
   // Ephemeral cache-creation split by TTL bucket.
   ephemeral: {
     total5mTokens: number;
@@ -309,6 +325,41 @@ export function buildEfficiencyInsights(
     thinkingDrops.byModel = [...modelAgg.entries()].map(([model, v]) => ({ model, ...v })).sort((a, b) => b.estWasteCost - a.estWasteCost);
     thinkingDrops.topSessions = [...sessAgg.entries()].map(([sessionId, v]) => ({ sessionId, ...v }))
       .sort((a, b) => b.estWasteCost - a.estWasteCost).slice(0, 10);
+  }
+
+  // ── Latency breakdown ────────────────────────────────────────────────────────
+  const latency: LatencySummary = {
+    thinkingMs: 0, toolInputStreamMs: 0, toolExecMs: 0, toolExecCount: 0, toolExecIgnored: 0, turnWallMs: 0,
+    reported: { sessions: 0, apiMs: 0, toolMs: 0, wallMs: 0 },
+    shares: { thinking: 0, toolInputStream: 0, toolExec: 0 }, byTool: [], topSessions: [],
+  };
+  {
+    const toolAgg = new Map<string, { count: number; totalMs: number; maxMs: number }>();
+    const rows: LatencySummary["topSessions"] = [];
+    for (const s of sessions) {
+      const l = s.meta.latency;
+      const wall = (s.meta.turnDurationsMs ?? []).reduce((x, y) => x + y, 0);
+      latency.turnWallMs += wall;
+      const rc = s.meta.reportedCost;
+      if (rc) {
+        latency.reported.sessions++;
+        latency.reported.apiMs += rc.apiDurationMs; latency.reported.toolMs += rc.toolDurationMs; latency.reported.wallMs += rc.wallDurationMs;
+      }
+      if (!l) continue;
+      latency.thinkingMs += l.thinkingMs; latency.toolInputStreamMs += l.toolInputStreamMs;
+      latency.toolExecMs += l.toolExecMs; latency.toolExecCount += l.toolExecCount; latency.toolExecIgnored += l.toolExecIgnored;
+      for (const [tool, v] of Object.entries(l.toolExecByTool ?? {})) {
+        const t = toolAgg.get(tool) ?? { count: 0, totalMs: 0, maxMs: 0 };
+        t.count += v.count; t.totalMs += v.totalMs; t.maxMs = Math.max(t.maxMs, v.maxMs);
+        toolAgg.set(tool, t);
+      }
+      if (wall > 0) rows.push({ sessionId: s.sessionId, projectName: s.projectName, thinkingMs: l.thinkingMs, toolExecMs: l.toolExecMs, turnWallMs: wall });
+    }
+    const pct = (ms: number) => latency.turnWallMs > 0 ? (ms / latency.turnWallMs) * 100 : 0;
+    latency.shares = { thinking: pct(latency.thinkingMs), toolInputStream: pct(latency.toolInputStreamMs), toolExec: pct(latency.toolExecMs) };
+    latency.byTool = [...toolAgg.entries()].map(([tool, v]) => ({ tool, count: v.count, totalMs: v.totalMs, avgMs: v.count ? v.totalMs / v.count : 0, maxMs: v.maxMs }))
+      .sort((a, b) => b.totalMs - a.totalMs).slice(0, 15);
+    latency.topSessions = rows.sort((a, b) => b.turnWallMs - a.turnWallMs).slice(0, 10);
   }
 
   // ── Ephemeral TTL split ──────────────────────────────────────────────────────
@@ -498,6 +549,7 @@ export function buildEfficiencyInsights(
     },
     cacheMiss: { totalMissTokens, estWastedCost, turnsAffected, byReason },
     thinkingDrops,
+    latency,
     ephemeral: {
       total5mTokens,
       total1hTokens,

@@ -8,7 +8,7 @@ import type { SubagentInfo } from "./subagents.js";
 import type { TurnRecord, SessionRecord, ProjectRecord, GlobalSummary, SessionMeta } from "./types.js";
 
 export type { TurnRecord, SessionRecord, ProjectRecord, GlobalSummary };
-export type { TokenUsage, CostBreakdown, DailyStats, ScanEntry, ClaudeMdFile, ClaudeMdSummary, SessionMeta, CompactEvent, ReportedCost, ReportedModelCost, ThinkingDropEvent } from "./types.js";
+export type { TokenUsage, CostBreakdown, DailyStats, ScanEntry, ClaudeMdFile, ClaudeMdSummary, SessionMeta, CompactEvent, ReportedCost, ReportedModelCost, ThinkingDropEvent, LatencyMeta } from "./types.js";
 export { calculateCost, sumUsage, sumCost, formatCost, estimateCacheMissCost, getModelPricing, isKnownModel, simulateCost } from "./cost.js";
 export type { ModelPricing, CacheSplit } from "./cost.js";
 export { buildEfficiencyInsights } from "./analytics.js";
@@ -20,7 +20,7 @@ export type { ProjectMemoryReport, MemoryEntry, MemoryIndex, MemoryIndexEntry } 
 export type { CostReconciliation, ModelReconciliation, SessionReconciliation } from "./reconcile.js";
 export type {
   EfficiencyInsights, CadenceStats, TemporalBucket, CacheMissReasonRow, ToolReliabilityRow, PermissionDenialRow,
-  ContextBucketRow, ContextTopSessionRow, OriginRow, EffortRow, ThinkingDropSummary,
+  ContextBucketRow, ContextTopSessionRow, OriginRow, EffortRow, ThinkingDropSummary, LatencySummary,
 } from "./analytics.js";
 export { getProjectName, getProjectPath, scanProjects, extractProjectPaths, resolveClaudeProjectsDir, getCandidateClaudeProjectsDirs } from "./scanner.js";
 export { readConfig, writeConfig } from "./config.js";

@@ -1,9 +1,25 @@
 import { sumUsage, sumCost } from "./cost.js";
 import { getProjectName, getProjectPath } from "./scanner.js";
 import { scanClaudeMd } from "./claude-md.js";
-import { emptyMeta } from "./parser.js";
+import { emptyMeta, emptyLatency } from "./parser.js";
 import { addReportedCost } from "./reconcile.js";
-import type { TurnRecord, SessionRecord, ProjectRecord, GlobalSummary, DailyStats, SessionMeta } from "./types.js";
+import type { LatencyMeta, TurnRecord, SessionRecord, ProjectRecord, GlobalSummary, DailyStats, SessionMeta } from "./types.js";
+
+export function mergeLatency(a: LatencyMeta = emptyLatency(), b: LatencyMeta = emptyLatency()): LatencyMeta {
+  const byTool: LatencyMeta["toolExecByTool"] = {};
+  for (const src of [a.toolExecByTool ?? {}, b.toolExecByTool ?? {}]) {
+    for (const [k, v] of Object.entries(src)) {
+      const t = byTool[k] ?? (byTool[k] = { count: 0, totalMs: 0, maxMs: 0 });
+      t.count += v.count; t.totalMs += v.totalMs; t.maxMs = Math.max(t.maxMs, v.maxMs);
+    }
+  }
+  return {
+    thinkingMs: a.thinkingMs + b.thinkingMs, thinkingBlocks: a.thinkingBlocks + b.thinkingBlocks,
+    toolInputStreamMs: a.toolInputStreamMs + b.toolInputStreamMs, toolInputStreams: a.toolInputStreams + b.toolInputStreams,
+    toolExecMs: a.toolExecMs + b.toolExecMs, toolExecCount: a.toolExecCount + b.toolExecCount,
+    toolExecIgnored: a.toolExecIgnored + b.toolExecIgnored, toolExecByTool: byTool,
+  };
+}
 
 export function mergeToolCallCounts(a: Record<string, number>, b: Record<string, number>): Record<string, number> {
   const out: Record<string, number> = { ...a };
@@ -40,6 +56,7 @@ export function mergeMeta(a: SessionMeta, b: SessionMeta): SessionMeta {
     toolErrors: mergeToolCallCounts(a.toolErrors ?? {}, b.toolErrors ?? {}),
     permissionDenials: mergeToolCallCounts(a.permissionDenials ?? {}, b.permissionDenials ?? {}),
     reportedCost: addReportedCost(a.reportedCost ?? null, b.reportedCost ?? null),
+    latency: mergeLatency(a.latency, b.latency),
     thinkingDrops: [...(a.thinkingDrops ?? []), ...(b.thinkingDrops ?? [])].sort((x, y) => x.timestamp.localeCompare(y.timestamp)),
   };
 }

@@ -40,6 +40,16 @@ export interface SessionMeta {
   limitHitCount: number;
   apiErrorCount?: number;
   turnDurationsMs?: number[];
+  latency?: {
+    thinkingMs: number;
+    thinkingBlocks: number;
+    toolInputStreamMs: number;
+    toolInputStreams: number;
+    toolExecMs: number;
+    toolExecCount: number;
+    toolExecIgnored: number;
+    toolExecByTool: Record<string, { count: number; totalMs: number; maxMs: number }>;
+  };
   toolCalls?: Record<string, number>;
   toolErrors?: Record<string, number>;
   permissionDenials?: Record<string, number>;

@@ -948,6 +948,8 @@ export function registerTools(server: McpServer): void {
       const sub = ins.subagentShare;
       const hooks = ins.hooks;
       const drops = ins.thinkingDrops;
+      const lat = ins.latency;
+      const fmtH = (ms: number) => ms >= 3_600_000 ? `${(ms / 3_600_000).toFixed(1)}h` : ms >= 60_000 ? `${(ms / 60_000).toFixed(1)}m` : `${(ms / 1000).toFixed(0)}s`;
 
       const fmtSec = (s: number) => s >= 60 ? `${(s / 60).toFixed(1)}m` : `${s.toFixed(0)}s`;
 
@@ -1077,6 +1079,24 @@ export function registerTools(server: McpServer): void {
               ...drops.byChangeKind.map((k) => `    ${k.kind.padEnd(26)} ${String(k.events).padStart(4)}  ${fmtTokens(k.cacheWriteTokens).padStart(8)}  ${formatCost(k.estWasteCost)}`),
               `  Top sessions:`,
               ...drops.topSessions.slice(0, 5).map((s) => `    ${s.sessionId.slice(0, 8)}  ${s.projectName.slice(0, 24).padEnd(24)} ${String(s.events).padStart(4)}  ${formatCost(s.estWasteCost)}`),
+            ]),
+        ``,
+        `── Latency breakdown (where time goes) ───────────────`,
+        ...(lat.turnWallMs === 0 && lat.thinkingMs === 0 && lat.toolExecMs === 0
+          ? ["  (no latency data recorded)"]
+          : [
+              `  Turn wall time:   ${fmtH(lat.turnWallMs)}  (sum of per-prompt durations; shares below are of this)`,
+              `  Thinking:         ${fmtH(lat.thinkingMs)}  ${fmtPct(lat.shares.thinking)}`,
+              `  Tool-input stream:${fmtH(lat.toolInputStreamMs).padStart(8)}  ${fmtPct(lat.shares.toolInputStream)}  (model writing tool arguments)`,
+              `  Tool execution:   ${fmtH(lat.toolExecMs)}  ${fmtPct(lat.shares.toolExec)}  (derived from timestamps; ${lat.toolExecCount} calls, ${lat.toolExecIgnored} ignored as negative or >30m)`,
+              ...(lat.reported.sessions > 0
+                ? [`  Claude Code reported (${lat.reported.sessions} sessions): API ${fmtH(lat.reported.apiMs)}, tools ${fmtH(lat.reported.toolMs)}, wall ${fmtH(lat.reported.wallMs)}`]
+                : []),
+              `  Shares overlap only approximately: thinking and streaming happen inside API time.`,
+              `  Slowest tools (total exec time):`,
+              ...lat.byTool.slice(0, 8).map((t) => `    ${t.tool.slice(0, 28).padEnd(28)} ${String(t.count).padStart(6)} calls  total ${fmtH(t.totalMs).padStart(7)}  avg ${fmtSec(t.avgMs / 1000).padStart(6)}  max ${fmtSec(t.maxMs / 1000)}`),
+              `  Top sessions by wall time:`,
+              ...lat.topSessions.slice(0, 5).map((s) => `    ${s.sessionId.slice(0, 8)}  ${s.projectName.slice(0, 24).padEnd(24)} wall ${fmtH(s.turnWallMs)}  think ${fmtH(s.thinkingMs)}  tools ${fmtH(s.toolExecMs)}`),
             ]),
         ``,
         `── Subagent Cost Share ───────────────────────────────`,

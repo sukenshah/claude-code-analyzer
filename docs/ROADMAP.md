@@ -22,7 +22,7 @@ text, or memory content.
 | 1.2 | Memory explorer | done | `projects/<key>/memory/*.md`, `MEMORY.md` |
 | 1.3 | Thinking-drop & cache-break forensics | done | JSONL `attachment/thinking_drop` |
 | 1.4 | Subagent analytics | done | `projects/<key>/<session>/subagents/*.json` |
-| 1.5 | Latency breakdown | todo | assistant `thinkingDurationMs`, `toolInputStreamMs`; `cost-state` durations |
+| 1.5 | Latency breakdown | done | assistant `thinkingDurationMs`, `toolInputStreamMs`; `cost-state` durations |
 
 ### 1.1 Cost reconciliation
 Show Claude Code's self-reported session cost next to our computed cost; flag drift.
@@ -91,6 +91,14 @@ Show Claude Code's self-reported session cost next to our computed cost; flag dr
 
 ### 1.5 Latency breakdown
 - Thinking time vs tool-input streaming vs tool execution vs API time, per session and global.
+- Log:
+  - 2026-12-13: shipped (Sonnet subagent, verified in main thread). `SessionMeta.latency` (cache schema v6):
+    thinking / tool-input streaming sums from top-level `thinkingDurationMs` / `toolInputStreamMs`; tool
+    execution derived from tool_use → tool_result timestamps (negative or > 30 min ignored).
+    `EfficiencyInsights.latency`, MCP section, Efficiency "Where Time Goes" card, session-page Time row.
+  - 2026-12-13: real data — 161h of prompt wall time: thinking 12.8h (8%), tool-input streaming 10.9h (7%),
+    tool execution 94.3h (59%, upper bound: includes permission/question waits). Bash dominates (86.8h,
+    15.5K calls, avg 20s). Claude Code's reported wall time (1398h, 4 sessions) includes idle time.
 
 ---
 

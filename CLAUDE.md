@@ -63,7 +63,7 @@ To use from another project, add to their `.mcp.json`:
 - `get_compaction_stats` — compaction frequency, tokens lost, triggers, compacted-vs-not cost
 - `get_context_limit_stats` — context-limit hits, CLAUDE.md token cost per session, top offending sessions
 - `get_active_sessions` — currently-running sessions (modified within threshold)
-- `get_efficiency_insights` — cache-miss waste, thinking drops & cache rebuilds, subagent cost share, model switching, turn cadence, temporal usage, ephemeral TTL split, hook overhead, queued messages
+- `get_efficiency_insights` — cache-miss waste, thinking drops & cache rebuilds, latency breakdown, subagent cost share, model switching, turn cadence, temporal usage, ephemeral TTL split, hook overhead, queued messages
 - `get_productivity_roi` — $/commit, $/file, $/100 lines, lines/$, $/active-minute, tool reliability, spend by goal category
 - `get_subagent_analytics` — subagent cost by type, requested vs actual model, mismatches, no-finished-flag agents, top agents (reads agent `.meta.json`)
 - `get_cost_reconciliation` — computed cost vs Claude Code's self-reported cost (cost-state), per model and per session drift
@@ -87,9 +87,10 @@ JSONL files read from `~/.claude/projects/`. Cache stored at `~/.claude-analyzer
 - **CLAUDE.md overhead**: estimated token cost that project CLAUDE.md files add to every session's context, computed from char count via `CHARS_PER_TOKEN` (3.5).
 - **Compaction**: automatic context-window compression triggered when context fills; each `CompactEvent` records trigger, tokens before/after, and duration. Treated as context-management friction.
 - **Context-limit hit**: a session event where the context window maxed out ("you've hit your limit"); counted per session as a difficulty/overhead signal.
-- **Efficiency insights**: the turn-derived analytics bundle (cache-miss waste, thinking drops, subagent cost share, model switching, turn cadence, temporal usage, ephemeral TTL split, hook overhead, queued messages) computed by `buildEfficiencyInsights` and surfaced on the `/efficiency` page.
+- **Efficiency insights**: the turn-derived analytics bundle (cache-miss waste, thinking drops, latency breakdown, subagent cost share, model switching, turn cadence, temporal usage, ephemeral TTL split, hook overhead, queued messages) computed by `buildEfficiencyInsights` and surfaced on the `/efficiency` page.
 - **Ephemeral cache TTL**: the time-to-live bucket (5-minute vs 1-hour) a cache-creation token was written under. Priced separately: 5-minute writes at 1.25x input, 1-hour writes at 2x input.
 - **Entrypoint**: how a session was started (e.g. CLI command, a specific skill), extracted into session metadata for classification.
+- **Latency breakdown**: where agent time goes, stored as `SessionMeta.latency`: `thinkingMs` (sum of `thinkingDurationMs` on thinking-block lines), `toolInputStreamMs` (sum of `toolInputStreamMs` on tool_use lines; the model writing tool arguments) and `toolExecMs` (derived: timestamp of the user line carrying a `tool_result` minus the assistant line carrying its `tool_use`, matched by id, with per-tool count/total/max in `toolExecByTool`). Negative deltas and gaps over 30 minutes (session breaks, resumed sessions) are dropped and counted in `toolExecIgnored`. Shares are % of summed `turnDurationsMs` and overlap only approximately (thinking and streaming happen inside API time); Claude Code's own `reportedCost` API/tool split is shown alongside. Surfaced as `EfficiencyInsights.latency`.
 - **Hook overhead**: total count, failure count, and wall-clock time added by lifecycle hooks, aggregated from `hook_success` / `hook_non_blocking_error` / `async_hook_response` attachment records plus `system/stop_hook_summary` records for Stop hooks (count and errors only, no duration).
 - **Facet**: session-quality data Claude Code writes to `~/.claude/usage-data/facets/` — outcome, helpfulness, session type, friction types, primary success, summary. Source for all quality metrics.
 - **Feature adoption**: share of sessions that used a given Claude Code capability (subagents, MCP tools, web search/fetch); an ecosystem-maturity metric.

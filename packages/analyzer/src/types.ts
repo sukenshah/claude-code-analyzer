@@ -156,6 +156,20 @@ export interface SessionMeta {
   reportedCost?: ReportedCost | null;
   // Thinking-block drops (prefix changes) joined to the API turn that paid for the cache rebuild.
   thinkingDrops?: ThinkingDropEvent[];
+  // Where wall-clock time went: thinking, tool-input streaming, and derived tool execution.
+  latency?: LatencyMeta;
+}
+
+export interface LatencyMeta {
+  thinkingMs: number;
+  thinkingBlocks: number;
+  toolInputStreamMs: number;
+  toolInputStreams: number;
+  toolExecMs: number;
+  toolExecCount: number;
+  // Tool-result gaps dropped as negative or over 30 minutes (session breaks).
+  toolExecIgnored: number;
+  toolExecByTool: Record<string, { count: number; totalMs: number; maxMs: number }>;
 }
 
 export interface ThinkingDropEvent {

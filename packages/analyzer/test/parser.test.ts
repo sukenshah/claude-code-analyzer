@@ -281,3 +281,43 @@ describe("parseFile thinking drops", () => {
     expect(meta.thinkingDrops).toEqual([]);
   });
 });
+
+
+describe("parseFile latency", () => {
+  const at = (sec: number) => new Date(Date.UTC(2025, 0, 1, 0, 0, 0) + sec * 1000).toISOString();
+  const aLine = (uuid: string, ts: string, block: unknown, extra: Record<string, unknown> = {}) =>
+    ({ ...asst(uuid, "m-" + uuid, [block]), timestamp: ts, ...extra });
+  const result = (id: string, ts: string) => ({
+    type: "user", uuid: "r-" + id, timestamp: ts,
+    message: { content: [{ type: "tool_result", tool_use_id: id, content: "ok" }] },
+  });
+
+  test("sums thinking and tool-input stream durations per block line", async () => {
+    const { meta } = await parse([
+      aLine("a", at(0), { type: "thinking" }, { thinkingDurationMs: 1500 }),
+      aLine("b", at(1), { type: "thinking" }, { thinkingDurationMs: 500 }),
+      aLine("c", at(2), { type: "tool_use", id: "t1", name: "Bash" }, { toolInputStreamMs: 700 }),
+      aLine("d", at(3), { type: "text", text: "x" }),
+    ]);
+    expect(meta.latency).toMatchObject({ thinkingMs: 2000, thinkingBlocks: 2, toolInputStreamMs: 700, toolInputStreams: 1 });
+  });
+
+  test("derives tool exec time per tool; ignores negative and >30min gaps", async () => {
+    const { meta } = await parse([
+      aLine("a", at(0), { type: "tool_use", id: "t1", name: "Bash" }),
+      result("t1", at(4)),
+      aLine("b", at(10), { type: "tool_use", id: "t2", name: "Bash" }),
+      result("t2", at(16)),
+      aLine("c", at(20), { type: "tool_use", id: "t3", name: "Read" }),
+      result("t3", at(19)),
+      aLine("d", at(30), { type: "tool_use", id: "t4", name: "Read" }),
+      result("t4", at(30 + 31 * 60)),
+      result("unknown-id", at(50)),
+    ]);
+    const l = meta.latency!;
+    expect(l.toolExecMs).toBe(10_000);
+    expect(l.toolExecCount).toBe(2);
+    expect(l.toolExecIgnored).toBe(2);
+    expect(l.toolExecByTool).toEqual({ Bash: { count: 2, totalMs: 10_000, maxMs: 6000 } });
+  });
+});

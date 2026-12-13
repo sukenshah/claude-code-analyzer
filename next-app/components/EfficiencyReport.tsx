@@ -44,6 +44,18 @@ interface EfficiencyData {
     byModel: Array<{ model: string; events: number; estWasteCost: number }>;
     topSessions: Array<{ sessionId: string; projectName: string; events: number; estWasteCost: number }>;
   };
+  latency?: {
+    thinkingMs: number;
+    toolInputStreamMs: number;
+    toolExecMs: number;
+    toolExecCount: number;
+    toolExecIgnored: number;
+    turnWallMs: number;
+    reported: { sessions: number; apiMs: number; toolMs: number; wallMs: number };
+    shares: { thinking: number; toolInputStream: number; toolExec: number };
+    byTool: Array<{ tool: string; count: number; totalMs: number; avgMs: number; maxMs: number }>;
+    topSessions: Array<{ sessionId: string; projectName: string; thinkingMs: number; toolExecMs: number; turnWallMs: number }>;
+  };
   ephemeral: { total5mTokens: number; total1hTokens: number; pct5m: number };
   hooks: {
     totalInvocations: number;
@@ -463,6 +475,78 @@ export function EfficiencyReport() {
               ))}
             </tbody>
           </table>
+        </section>
+      )}
+
+      {/* Latency breakdown */}
+      {data.latency && (data.latency.turnWallMs > 0 || data.latency.thinkingMs > 0 || data.latency.toolExecMs > 0) && (
+        <section className="card">
+          <h2>Where Time Goes</h2>
+          <p className="section-desc">
+            How much of your agent working time is spent thinking, streaming tool arguments, and running tools.
+            Shares are of total prompt wall time and overlap only approximately: thinking and streaming happen inside API time,
+            while tool execution is derived from tool-call to tool-result timestamps (gaps over 30 minutes are ignored), so it also includes any time spent waiting for you to approve a tool or answer a question.
+          </p>
+          <div className="stat-grid">
+            <div className="stat-card">
+              <span className="stat-value">{fmtMs(data.latency.thinkingMs)}</span>
+              <span className="stat-label">Thinking</span>
+              <span className="stat-sub">{data.latency.shares.thinking.toFixed(1)}% of {fmtMs(data.latency.turnWallMs)} wall time</span>
+            </div>
+            <div className="stat-card">
+              <span className="stat-value">{fmtMs(data.latency.toolInputStreamMs)}</span>
+              <span className="stat-label">Tool-input streaming</span>
+              <span className="stat-sub">{data.latency.shares.toolInputStream.toFixed(1)}% · model writing tool arguments</span>
+            </div>
+            <div className="stat-card">
+              <span className="stat-value">{fmtMs(data.latency.toolExecMs)}</span>
+              <span className="stat-label">Tool execution</span>
+              <span className="stat-sub">{data.latency.shares.toolExec.toFixed(1)}% · {data.latency.toolExecCount} calls{data.latency.toolExecIgnored > 0 ? ` · ${data.latency.toolExecIgnored} ignored` : ""}</span>
+            </div>
+            {data.latency.reported.sessions > 0 && (
+              <div className="stat-card">
+                <span className="stat-value">{fmtMs(data.latency.reported.apiMs)} / {fmtMs(data.latency.reported.toolMs)}</span>
+                <span className="stat-label">Claude Code API / tool time</span>
+                <span className="stat-sub">self-reported across {data.latency.reported.sessions} sessions</span>
+              </div>
+            )}
+          </div>
+          {data.latency.byTool.length > 0 && (
+            <>
+              <h3>Slowest tools (total execution time)</h3>
+              <BarTable
+                rows={data.latency.byTool.map((t) => ({
+                  key: t.tool,
+                  label: `${t.tool} · ${t.count} calls · avg ${fmtMs(t.avgMs)} · max ${fmtMs(t.maxMs)}`,
+                  n: t.totalMs,
+                }))}
+                max={data.latency.byTool[0]?.totalMs ?? 0}
+                value={fmtMs}
+              />
+            </>
+          )}
+          {data.latency.topSessions.length > 0 && (
+            <table className="table">
+              <thead>
+                <tr><th>Top sessions</th><th>Project</th><th>Wall time</th><th>Thinking</th><th>Tool exec</th></tr>
+              </thead>
+              <tbody>
+                {data.latency.topSessions.map((s) => (
+                  <tr key={s.sessionId}>
+                    <td>
+                      <Link href={`/session/${encodeURIComponent(s.sessionId)}`} className="project-link">
+                        {s.sessionId.slice(0, 8)}
+                      </Link>
+                    </td>
+                    <td>{s.projectName}</td>
+                    <td>{fmtMs(s.turnWallMs)}</td>
+                    <td>{fmtMs(s.thinkingMs)}</td>
+                    <td>{fmtMs(s.toolExecMs)}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          )}
         </section>
       )}
 

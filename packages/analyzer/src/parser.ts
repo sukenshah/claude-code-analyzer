@@ -2,7 +2,7 @@ import { createReadStream } from "fs";
 import { createInterface } from "readline";
 import { calculateCost, estimateCacheMissCost } from "./cost.js";
 import { addReportedCost } from "./reconcile.js";
-import type { TurnRecord, ScanEntry, SessionMeta, CompactEvent, ReportedCost } from "./types.js";
+import type { TurnRecord, ScanEntry, SessionMeta, LatencyMeta, CompactEvent, ReportedCost } from "./types.js";
 
 interface RawUsage {
   input_tokens?: number;
@@ -59,6 +59,8 @@ interface RawLine {
     clientChange?: { kinds?: string | string[] };
   };
   requestId?: string;
+  thinkingDurationMs?: number;
+  toolInputStreamMs?: number;
   startTime?: number;
   totalCostUSD?: number;
   totalAPIDuration?: number;
@@ -80,6 +82,13 @@ interface RawLine {
   };
 }
 
+export function emptyLatency(): LatencyMeta {
+  return { thinkingMs: 0, thinkingBlocks: 0, toolInputStreamMs: 0, toolInputStreams: 0, toolExecMs: 0, toolExecCount: 0, toolExecIgnored: 0, toolExecByTool: {} };
+}
+
+// Tool-result gaps beyond this are session breaks / resumed sessions, not execution time.
+export const MAX_TOOL_EXEC_MS = 30 * 60 * 1000;
+
 export function emptyMeta(): SessionMeta {
   return {
     aiTitle: null, entrypoint: null, gitBranch: null, permissionMode: null, version: null,
@@ -89,6 +98,7 @@ export function emptyMeta(): SessionMeta {
     apiErrorCount: 0, turnDurationsMs: [], toolCalls: {}, toolErrors: {}, permissionDenials: {},
     reportedCost: null,
     thinkingDrops: [],
+    latency: emptyLatency(),
   };
 }
 
@@ -140,6 +150,7 @@ export async function parseFile(entry: ScanEntry): Promise<{ turns: TurnRecord[]
   const turnByRequestId = new Map<string, TurnRecord>();
   const dropRequestIds: Array<string | null> = [];
   const toolNameById = new Map<string, string>();
+  const toolTsById = new Map<string, number>();
   const meta = emptyMeta();
   const mcpToolSet = new Set<string>();
   let lastPromptId: string | null = null;
@@ -285,6 +296,22 @@ export async function parseFile(entry: ScanEntry): Promise<{ turns: TurnRecord[]
             const name = (block.tool_use_id && toolNameById.get(block.tool_use_id)) || "unknown";
             meta.toolErrors[name] = (meta.toolErrors[name] ?? 0) + 1;
           }
+          if (block.type === "tool_result" && block.tool_use_id && parsed.timestamp) {
+            const startTs = toolTsById.get(block.tool_use_id);
+            const endTs = Date.parse(parsed.timestamp);
+            if (startTs !== undefined && !Number.isNaN(endTs)) {
+              toolTsById.delete(block.tool_use_id);
+              const delta = endTs - startTs;
+              const lat = meta.latency!;
+              if (delta < 0 || delta > MAX_TOOL_EXEC_MS) lat.toolExecIgnored++;
+              else {
+                const name = toolNameById.get(block.tool_use_id) ?? "unknown";
+                const t = lat.toolExecByTool[name] ?? (lat.toolExecByTool[name] = { count: 0, totalMs: 0, maxMs: 0 });
+                t.count++; t.totalMs += delta; if (delta > t.maxMs) t.maxMs = delta;
+                lat.toolExecMs += delta; lat.toolExecCount++;
+              }
+            }
+          }
         }
       }
       continue;
@@ -297,11 +324,23 @@ export async function parseFile(entry: ScanEntry): Promise<{ turns: TurnRecord[]
     const lineMsgId = parsed.message?.id;
     if (lineMsgId && lineToolUses > 0) toolUseByMsg.set(lineMsgId, (toolUseByMsg.get(lineMsgId) ?? 0) + lineToolUses);
 
+    // Latency: one line per content block, so each duration field is a distinct block.
+    if (typeof parsed.thinkingDurationMs === "number") {
+      meta.latency!.thinkingMs += parsed.thinkingDurationMs; meta.latency!.thinkingBlocks++;
+    }
+    if (typeof parsed.toolInputStreamMs === "number") {
+      meta.latency!.toolInputStreamMs += parsed.toolInputStreamMs; meta.latency!.toolInputStreams++;
+    }
+
     // Tool calls: every line carries a different content block, so inspect all lines.
     for (const block of blocks) {
       if (block.type !== "tool_use" || !block.name) continue;
       meta.toolCalls[block.name] = (meta.toolCalls[block.name] ?? 0) + 1;
-      if (block.id) toolNameById.set(block.id, block.name);
+      if (block.id) {
+        toolNameById.set(block.id, block.name);
+        const ts = parsed.timestamp ? Date.parse(parsed.timestamp) : NaN;
+        if (!Number.isNaN(ts)) toolTsById.set(block.id, ts);
+      }
       if (block.name.startsWith("mcp__")) {
         meta.mcpToolCalls[block.name] = (meta.mcpToolCalls[block.name] ?? 0) + 1;
       }

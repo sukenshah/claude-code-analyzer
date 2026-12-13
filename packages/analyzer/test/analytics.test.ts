@@ -266,3 +266,37 @@ describe("buildEfficiencyInsights thinkingDrops", () => {
     expect(td.topSessions.map((s) => [s.sessionId, s.events, s.estWasteCost])).toEqual([["s2", 1, 10], ["s1", 2, 4]]);
   });
 });
+
+
+describe("buildEfficiencyInsights latency", () => {
+  const lat = (o: Record<string, unknown> = {}) => ({
+    thinkingMs: 0, thinkingBlocks: 0, toolInputStreamMs: 0, toolInputStreams: 0, toolExecMs: 0, toolExecCount: 0,
+    toolExecIgnored: 0, toolExecByTool: {}, ...o,
+  });
+
+  test("zero shares without data", () => {
+    const ins = buildEfficiencyInsights([turn()], [session([turn()])]);
+    expect(ins.latency).toMatchObject({ turnWallMs: 0, shares: { thinking: 0, toolInputStream: 0, toolExec: 0 }, byTool: [], topSessions: [] });
+    expect(ins.latency.reported.sessions).toBe(0);
+  });
+
+  test("aggregates totals, shares, per-tool and top sessions", () => {
+    const s1 = session([turn({ sessionId: "s1" })], meta({
+      turnDurationsMs: [60_000, 40_000],
+      reportedCost: { costUsd: 1, apiDurationMs: 70_000, toolDurationMs: 20_000, wallDurationMs: 100_000, linesAdded: 0, linesRemoved: 0, segments: 1, coveredThrough: null, byModel: {} },
+      latency: lat({ thinkingMs: 20_000, toolInputStreamMs: 10_000, toolExecMs: 30_000, toolExecCount: 3, toolExecIgnored: 1,
+        toolExecByTool: { Bash: { count: 2, totalMs: 25_000, maxMs: 20_000 }, Read: { count: 1, totalMs: 5000, maxMs: 5000 } } }),
+    }));
+    const s2 = session([turn({ sessionId: "s2" })], meta({
+      turnDurationsMs: [100_000],
+      latency: lat({ toolExecMs: 5000, toolExecCount: 1, toolExecByTool: { Bash: { count: 1, totalMs: 5000, maxMs: 5000 } } }),
+    }));
+    const l = buildEfficiencyInsights([...s1.turns, ...s2.turns], [s1, s2]).latency;
+    expect(l).toMatchObject({ thinkingMs: 20_000, toolInputStreamMs: 10_000, toolExecMs: 35_000, toolExecIgnored: 1, turnWallMs: 200_000 });
+    expect(l.shares.thinking).toBeCloseTo(10);
+    expect(l.shares.toolExec).toBeCloseTo(17.5);
+    expect(l.reported).toEqual({ sessions: 1, apiMs: 70_000, toolMs: 20_000, wallMs: 100_000 });
+    expect(l.byTool[0]).toEqual({ tool: "Bash", count: 3, totalMs: 30_000, avgMs: 10_000, maxMs: 20_000 });
+    expect(l.topSessions.map((s) => s.sessionId).sort()).toEqual(["s1", "s2"]);
+  });
+});
