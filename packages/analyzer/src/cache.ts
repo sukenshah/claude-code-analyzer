@@ -7,7 +7,7 @@ import { calculateCost } from "./cost.js";
 import { emptyMeta, emptyLatency, emptySkills } from "./parser.js";
 import { emptyApiRequests } from "./api-requests.js";
 
-const DB_DIR = join(homedir(), ".claude-analyzer");
+const DB_DIR = process.env.CLAUDE_ANALYZER_CACHE_DIR || join(homedir(), ".claude-analyzer");
 const DB_PATH = join(DB_DIR, "cache.db");
 
 // Bump when parsing or pricing changes so stale cached rows are dropped and files re-parsed.

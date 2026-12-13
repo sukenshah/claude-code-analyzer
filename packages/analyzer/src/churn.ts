@@ -123,7 +123,7 @@ export interface FileHistoryStats {
 }
 
 /** Structure of ~/.claude/file-history (names, counts, sizes only; file contents are never read). */
-export function readFileHistoryStats(dir = join(homedir(), ".claude", "file-history")): FileHistoryStats {
+export function readFileHistoryStats(dir = join(process.env.CLAUDE_HOME_DIR || join(homedir(), ".claude"), "file-history")): FileHistoryStats {
   const out: FileHistoryStats = { exists: false, sessionDirs: 0, backupFiles: 0, totalBytes: 0, byVersion: {}, unrecognised: 0, largestBytes: 0 };
   let sessions: string[];
   try { sessions = readdirSync(dir); out.exists = true; } catch { return out; }

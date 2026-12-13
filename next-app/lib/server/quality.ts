@@ -152,7 +152,7 @@ export interface QualityReport {
 const ACHIEVED = new Set(["fully_achieved", "mostly_achieved"]);
 
 function usageDataDir(): string {
-  return join(homedir(), ".claude", "usage-data");
+  return join(process.env.CLAUDE_HOME_DIR || join(homedir(), ".claude"), "usage-data");
 }
 
 function readJsonDir<T>(sub: string): T[] {

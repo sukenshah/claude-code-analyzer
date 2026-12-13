@@ -69,7 +69,7 @@ interface MetaFile {
 }
 
 function readUsageDataDir<T>(sub: string): T[] {
-  const dir = join(homedir(), ".claude", "usage-data", sub);
+  const dir = join(process.env.CLAUDE_HOME_DIR || join(homedir(), ".claude"), "usage-data", sub);
   let names: string[];
   try {
     names = readdirSync(dir).filter((n: string) => n.endsWith(".json"));

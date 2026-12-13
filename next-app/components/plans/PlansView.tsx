@@ -8,7 +8,7 @@ import s from "./PlansView.module.css";
 
 interface PlanFile { name: string; size: number; mtime: Date }
 
-const PLANS_DIR = join(homedir(), ".claude", "plans");
+const PLANS_DIR = join(process.env.CLAUDE_HOME_DIR || join(homedir(), ".claude"), "plans");
 
 function listPlans(): PlanFile[] {
   try {
