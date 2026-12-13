@@ -1,0 +1,15 @@
+.header { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--sp-3); }
+.title { margin: 0; font-size: var(--fs-xl); font-weight: var(--fw-bold); color: var(--text); line-height: 1.3; }
+.subtitle { margin: var(--sp-1) 0 0; color: var(--muted); font-size: var(--fs-md); }
+.right { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); }
+.select {
+  font: inherit;
+  font-size: var(--fs-md);
+  height: 34px;
+  padding: 0 10px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface);
+  color: var(--text);
+  max-width: 220px;
+}

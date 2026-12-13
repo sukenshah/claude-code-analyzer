@@ -8,10 +8,10 @@ interface Props {
 }
 
 const SEGMENTS = [
-  { key: "input_tokens" as const,                label: "Input",        color: "#4f8ef7" },
-  { key: "output_tokens" as const,               label: "Output",       color: "#4ecb71" },
-  { key: "cache_read_input_tokens" as const,     label: "Cache Read",   color: "#a78bfa" },
-  { key: "cache_creation_input_tokens" as const, label: "Cache Write",  color: "#fb923c" },
+  { key: "input_tokens" as const,                label: "Input",        color: "var(--m1)" },
+  { key: "output_tokens" as const,               label: "Output",       color: "var(--m2)" },
+  { key: "cache_read_input_tokens" as const,     label: "Cache Read",   color: "var(--m3)" },
+  { key: "cache_creation_input_tokens" as const, label: "Cache Write",  color: "var(--m4)" },
 ];
 
 export function TokenBar({ usage, costs, height = 24 }: Props) {

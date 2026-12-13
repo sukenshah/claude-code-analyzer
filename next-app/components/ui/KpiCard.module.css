@@ -1,0 +1,33 @@
+.kpi {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  padding: var(--sp-4) var(--sp-5);
+  min-width: 0;
+  display: block;
+  color: inherit;
+  text-decoration: none;
+}
+a.kpi:hover { border-color: var(--accent); }
+.label { font-size: var(--fs-sm); color: var(--muted); }
+.value {
+  font-size: var(--fs-kpi);
+  font-weight: var(--fw-bold);
+  line-height: 1.2;
+  margin-top: 6px;
+  color: var(--text);
+  font-variant-numeric: tabular-nums;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.sub { font-size: var(--fs-sm); color: var(--muted); margin-top: var(--sp-1); }
+.ok .value { color: var(--good); }
+.warn .value { color: var(--warn); }
+.bad .value { color: var(--bad); }
+
+.row {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+  gap: var(--sp-4);
+}

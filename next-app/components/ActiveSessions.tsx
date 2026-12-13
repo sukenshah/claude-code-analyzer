@@ -38,7 +38,7 @@ export function ActiveSessions() {
           const isHot = s.state === "busy" || (s.state !== "idle" && !ended && s.secondsAgo < 120);
           return (
             <div key={s.sessionId} className="active-session-row" style={ended ? { opacity: 0.6 } : undefined}>
-              <span className={`live-dot ${ended ? "" : isHot ? "live-dot-hot" : "live-dot-warm"}`} style={ended ? { background: "#888" } : undefined} />
+              <span className={`live-dot ${ended ? "" : isHot ? "live-dot-hot" : "live-dot-warm"}`} style={ended ? { background: "var(--muted)" } : undefined} />
               <div className="active-session-main">
                 <Link href={`/session/${encodeURIComponent(s.sessionId)}`} className="link active-session-title">
                   {s.aiTitle ?? s.sessionId.slice(0, 12) + "…"}

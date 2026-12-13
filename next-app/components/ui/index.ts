@@ -1,0 +1,23 @@
+// Design-system components. See docs/DESIGN_SYSTEM.md.
+export { AppShell, NAV_GROUPS } from "./AppShell";
+export { PageHeader, RangeControl, ProjectSelect } from "./PageHeader";
+export type { PageHeaderProps } from "./PageHeader";
+export { RefreshControl } from "./RefreshControl";
+export { Tabs, useActiveTab } from "./Tabs";
+export type { TabDef } from "./Tabs";
+export { Card, CardDivider, Grid, Stack } from "./Card";
+export type { CardProps } from "./Card";
+export { KpiCard, KpiRow } from "./KpiCard";
+export type { KpiCardProps, Tone } from "./KpiCard";
+export { ShareBar, modelColor } from "./ShareBar";
+export type { ShareRow } from "./ShareBar";
+export { Heatmap, heatStep } from "./Heatmap";
+export { TrendSpark } from "./TrendSpark";
+export { EmptyState } from "./EmptyState";
+export { Skeleton } from "./Skeleton";
+export { Badge } from "./Badge";
+export type { BadgeTone } from "./Badge";
+export { DataTable, tableStyles } from "./DataTable";
+export type { Column } from "./DataTable";
+export { Segmented } from "./Segmented";
+export { ThemeToggle } from "./ThemeToggle";

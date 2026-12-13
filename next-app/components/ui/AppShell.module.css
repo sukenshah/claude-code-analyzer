@@ -1,0 +1,71 @@
+.shell { display: flex; min-height: 100vh; }
+.sidebar {
+  width: var(--sidebar-w);
+  flex: none;
+  background: var(--surface);
+  border-right: 1px solid var(--border);
+  padding: var(--sp-5) 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+  position: sticky;
+  top: 0;
+  height: 100vh;
+  overflow-y: auto;
+}
+.brand { display: flex; align-items: center; gap: 10px; padding: 0 8px; color: var(--text); text-decoration: none; font-weight: var(--fw-bold); font-size: var(--fs-lg); }
+.brandIcon { color: var(--accent); flex: none; }
+.group { display: flex; flex-direction: column; gap: 2px; }
+.groupLabel {
+  font-size: var(--fs-xs);
+  font-weight: var(--fw-semibold);
+  letter-spacing: .06em;
+  text-transform: uppercase;
+  color: var(--muted);
+  padding: 0 10px 4px;
+}
+.link {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: var(--sp-2);
+  color: var(--text2);
+  padding: 7px 10px;
+  border-radius: var(--radius);
+  text-decoration: none;
+  font-size: var(--fs-md);
+}
+.link:hover { background: var(--surface2); color: var(--text); }
+.active, .active:hover { background: var(--accent-soft); color: var(--accent); font-weight: var(--fw-semibold); }
+.linkLabel { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+.linkMeta { color: var(--muted); font-weight: var(--fw-regular); font-variant-numeric: tabular-nums; font-size: var(--fs-sm); flex: none; }
+.bottom { margin-top: auto; border-top: 1px solid var(--border); padding-top: var(--sp-3); display: flex; flex-direction: column; gap: 2px; }
+.themeRow { display: flex; align-items: center; justify-content: space-between; padding: 6px 10px; color: var(--text2); }
+.main {
+  flex: 1;
+  min-width: 0;
+  padding: var(--sp-6) var(--sp-8) 40px;
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-5);
+}
+.skip {
+  position: absolute;
+  left: -9999px;
+  top: 8px;
+  z-index: 100;
+  background: var(--surface);
+  color: var(--accent);
+  padding: 8px 12px;
+  border-radius: var(--radius);
+}
+.skip:focus { left: 8px; }
+
+@media (max-width: 900px) {
+  .shell { flex-direction: column; }
+  .sidebar { width: auto; height: auto; position: static; border-right: none; border-bottom: 1px solid var(--border); flex-direction: row; flex-wrap: wrap; gap: var(--sp-3); }
+  .group { flex-direction: row; flex-wrap: wrap; }
+  .groupLabel { display: none; }
+  .bottom { margin-top: 0; border-top: none; padding-top: 0; flex-direction: row; }
+  .main { padding: var(--sp-4); }
+}

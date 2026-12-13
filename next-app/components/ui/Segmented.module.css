@@ -1,0 +1,24 @@
+.group {
+  display: inline-flex;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  overflow: hidden;
+  background: var(--surface);
+}
+.item {
+  font: inherit;
+  font-size: var(--fs-md);
+  border: none;
+  background: transparent;
+  color: var(--text2);
+  padding: 0 14px;
+  height: 34px;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.item + .item { border-left: 1px solid var(--border); }
+.item:hover { color: var(--text); background: var(--surface2); }
+.on, .on:hover { background: var(--accent-soft); color: var(--accent); font-weight: var(--fw-semibold); }
+.small .item { height: 28px; padding: 0 8px; }

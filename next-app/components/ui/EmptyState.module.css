@@ -1,0 +1,15 @@
+.empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  gap: var(--sp-2);
+  padding: var(--sp-8) var(--sp-4);
+  color: var(--muted);
+  font-size: var(--fs-md);
+}
+.compact { padding: var(--sp-4); }
+.title { color: var(--text2); font-weight: var(--fw-semibold); }
+.body { max-width: 52ch; font-size: var(--fs-sm); }
+.error .title { color: var(--bad); }

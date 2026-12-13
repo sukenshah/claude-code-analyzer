@@ -1,6 +1,8 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
+
+const PLAN_EVENT = "claude-plan-change";
 
 export type PlanId = "api" | "pro" | "max5" | "max20";
 
@@ -23,9 +25,17 @@ export function usePlan() {
     () => (typeof window !== "undefined" ? localStorage.getItem("claude-plan") as PlanId : null) ?? "api"
   );
 
+  // Keep every usePlan() instance in sync (header control vs page notice).
+  useEffect(() => {
+    const on = () => setPlanIdState((localStorage.getItem("claude-plan") as PlanId) ?? "api");
+    window.addEventListener(PLAN_EVENT, on);
+    return () => window.removeEventListener(PLAN_EVENT, on);
+  }, []);
+
   function setPlanId(id: PlanId) {
     localStorage.setItem("claude-plan", id);
     setPlanIdState(id);
+    window.dispatchEvent(new Event(PLAN_EVENT));
   }
 
   const plan = PLANS.find((p) => p.id === planId)!;

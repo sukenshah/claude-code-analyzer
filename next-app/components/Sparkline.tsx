@@ -71,22 +71,22 @@ export function Sparkline({ data, width = 300, height = 60 }: Props) {
       >
         <defs>
           <linearGradient id="sparkGrad" x1="0" y1="0" x2="0" y2="1">
-            <stop offset="0%" stopColor="#4f8ef7" stopOpacity="0.3" />
-            <stop offset="100%" stopColor="#4f8ef7" stopOpacity="0.02" />
+            <stop offset="0%" style={{ stopColor: "var(--m1)", stopOpacity: 0.3 }} />
+            <stop offset="100%" style={{ stopColor: "var(--m1)", stopOpacity: 0.02 }} />
           </linearGradient>
         </defs>
 
         <polygon points={areaPoints} fill="url(#sparkGrad)" />
-        <polyline points={polyline} fill="none" stroke="#4f8ef7" strokeWidth="1.5" />
+        <polyline points={polyline} fill="none" style={{ stroke: "var(--m1)" }} strokeWidth="1.5" />
 
         {tipCoord && (
           <>
             <line
               x1={tipCoord.x} y1={0}
               x2={tipCoord.x} y2={height}
-              stroke="#4f8ef7" strokeWidth="1" strokeDasharray="3 3" opacity="0.5"
+              style={{ stroke: "var(--m1)" }} strokeWidth="1" strokeDasharray="3 3" opacity="0.5"
             />
-            <circle cx={tipCoord.x} cy={tipCoord.y} r="4" fill="#4f8ef7" />
+            <circle cx={tipCoord.x} cy={tipCoord.y} r="4" style={{ fill: "var(--m1)" }} />
           </>
         )}
       </svg>
@@ -99,10 +99,10 @@ export function Sparkline({ data, width = 300, height = 60 }: Props) {
               <span className="spark-tooltip-cost">${tip.cost.toFixed(4)}</span>
             </div>
             <div className="spark-tooltip-tokens">
-              <span style={{ color: "#4f8ef7" }}>In {fmtK(tip.input_tokens)}</span>
-              <span style={{ color: "#4ecb71" }}>Out {fmtK(tip.output_tokens)}</span>
-              <span style={{ color: "#a78bfa" }}>↩ {fmtK(tip.cache_read_input_tokens)}</span>
-              <span style={{ color: "#fb923c" }}>↪ {fmtK(tip.cache_creation_input_tokens)}</span>
+              <span style={{ color: "var(--m1)" }}>In {fmtK(tip.input_tokens)}</span>
+              <span style={{ color: "var(--m2)" }}>Out {fmtK(tip.output_tokens)}</span>
+              <span style={{ color: "var(--m3)" }}>↩ {fmtK(tip.cache_read_input_tokens)}</span>
+              <span style={{ color: "var(--m4)" }}>↪ {fmtK(tip.cache_creation_input_tokens)}</span>
             </div>
           </div>
         ) : (

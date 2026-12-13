@@ -1,0 +1,4 @@
+.svg { display: block; width: 100%; }
+.area { fill: var(--accent-soft); }
+.line { fill: none; stroke: var(--accent); stroke-width: 2; vector-effect: non-scaling-stroke; }
+.axis { display: flex; justify-content: space-between; font-size: var(--fs-xs); color: var(--muted); margin-top: var(--sp-1); font-variant-numeric: tabular-nums; }

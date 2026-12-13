@@ -1,49 +1,118 @@
 *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
 
-/* ── Light mode (default) ─────────────────────────────────────── */
+/* ══ Design tokens (Ledger) ══════════════════════════════════════
+   See docs/DESIGN_SYSTEM.md. Light is the default; [data-theme="dark"]
+   overrides colour tokens only. Components must use these variables,
+   never hex literals. */
 :root {
-  --bg:      #FAFAF8;
-  --bg2:     #F3F1EC;
-  --bg3:     #EAE7E0;
-  --border:  #DDD9D0;
-  --text:    #1A1815;
-  --text2:   #706B62;
-  --accent:  #D97757;
-  --green:   #2A8A50;
-  --purple:  #7147BD;
-  --orange:  #D97757;
-  --red:     #C73B2D;
-  --radius:  8px;
-  --font:    -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif;
-  --mono:    "JetBrains Mono", "SF Mono", "Fira Code", ui-monospace, monospace;
-  --shadow-sm: 0 1px 2px rgba(26,24,21,0.06), 0 1px 3px rgba(26,24,21,0.07);
-  --shadow:    0 2px 4px rgba(26,24,21,0.05), 0 4px 10px rgba(26,24,21,0.06);
+  /* Surfaces & text */
+  --bg:          #F6F7F9;
+  --surface:     #FFFFFF;
+  --surface2:    #F3F4F6;
+  --border:      #E5E7EB;
+  --text:        #111827;
+  --text2:       #374151;
+  --muted:       #6B7280;
+  /* Accent & status */
+  --accent:      #1D4ED8;
+  --accent-soft: #EFF4FF;
+  --accent-2:    #93C5FD;
+  --on-accent:   #FFFFFF;
+  --warn:        #B45309;
+  --warn-soft:   #FFFBEB;
+  --bad:         #B91C1C;
+  --bad-soft:    #FEF2F2;
+  --good:        #166534;
+  --good-soft:   #DCFCE7;
+  /* Heat ramp (sequential, 5 steps: none → most) */
+  --h0: #F3F4F6; --h1: #DBEAFE; --h2: #93C5FD; --h3: #3B82F6; --h4: #1D4ED8;
+  /* Categorical model palette: m1 opus, m2 sonnet, m3 fable, m4 haiku, m5 other */
+  --m1: #1D4ED8; --m2: #0D9488; --m3: #7C3AED; --m4: #D97706; --m5: #6B7280;
+
+  /* Type */
+  --font:  var(--font-inter), Inter, system-ui, -apple-system, "Segoe UI", sans-serif;
+  --mono:  ui-monospace, "SF Mono", Menlo, "JetBrains Mono", monospace;
+  --fs-xs: 12px;   /* labels, captions — the minimum */
+  --fs-sm: 13px;   /* secondary text, KPI sub-lines */
+  --fs-md: 14px;   /* body, tables */
+  --fs-lg: 15px;   /* card titles (h2) */
+  --fs-xl: 22px;   /* page title (h1) */
+  --fs-kpi: 28px;  /* KPI values */
+  --fw-regular: 400; --fw-medium: 500; --fw-semibold: 600; --fw-bold: 700;
+
+  /* Spacing (4px base) */
+  --sp-1: 4px; --sp-2: 8px; --sp-3: 12px; --sp-4: 16px; --sp-5: 20px; --sp-6: 24px; --sp-8: 32px;
+
+  /* Radius */
+  --radius-sm: 6px;
+  --radius:    8px;   /* controls, buttons */
+  --radius-lg: 10px;  /* cards */
+  --radius-pill: 999px;
+
+  --shadow-sm: 0 1px 2px rgba(17,24,39,0.04);
+  --shadow:    0 4px 16px rgba(17,24,39,0.10);
+  --sidebar-w: 248px;
+
+  /* ── Legacy aliases (un-migrated pages). Do not use in new code. ── */
+  --bg2:    var(--surface);
+  --bg3:    var(--surface2);
+  --text1:  var(--text);
+  --text-muted: var(--muted);
+  --green:  var(--good);
+  --red:    var(--bad);
+  --orange: var(--warn);
+  --yellow: var(--warn);
+  --purple: var(--m3);
 }
 
-/* ── Dark mode ────────────────────────────────────────────────── */
 [data-theme="dark"] {
-  --bg:      #1A1815;
-  --bg2:     #201E1B;
-  --bg3:     #2A2723;
-  --border:  #3A3630;
-  --text:    #F0EBE2;
-  --text2:   #998F82;
-  --accent:  #D97757;
-  --green:   #4ECB71;
-  --purple:  #A78BFA;
-  --orange:  #FB923C;
-  --red:     #F87171;
+  --bg:          #0E1116;
+  --surface:     #161A21;
+  --surface2:    #1E232B;
+  --border:      #2A303A;
+  --text:        #E6E8EB;
+  --text2:       #C4C9D1;
+  --muted:       #9AA3AF;
+  --accent:      #60A5FA;
+  --accent-soft: #172236;
+  --accent-2:    #1E3A5F;
+  --on-accent:   #0E1116;
+  --warn:        #FBBF24;
+  --warn-soft:   #2A2212;
+  --bad:         #F87171;
+  --bad-soft:    #2A1515;
+  --good:        #4ADE80;
+  --good-soft:   #12261A;
+  --h0: #1B2028; --h1: #1E3A5F; --h2: #1D4ED8; --h3: #3B82F6; --h4: #93C5FD;
+  --m1: #60A5FA; --m2: #2DD4BF; --m3: #A78BFA; --m4: #FBBF24; --m5: #9AA3AF;
   --shadow-sm: 0 1px 2px rgba(0,0,0,0.3);
-  --shadow:    0 2px 4px rgba(0,0,0,0.25), 0 4px 10px rgba(0,0,0,0.2);
+  --shadow:    0 4px 16px rgba(0,0,0,0.45);
+  color-scheme: dark;
 }
+
+html { color-scheme: light; }
+[data-theme="dark"] { color-scheme: dark; }
 
 body {
   background: var(--bg);
   color: var(--text);
   font-family: var(--font);
-  font-size: 14px;
+  font-size: var(--fs-md);
   line-height: 1.5;
+  -webkit-font-smoothing: antialiased;
 }
+
+/* Numbers line up in columns everywhere. */
+table, .num, .stat-value { font-variant-numeric: tabular-nums; }
+
+a { color: var(--accent); }
+
+.sr-only {
+  position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px;
+  overflow: hidden; clip: rect(0,0,0,0); white-space: nowrap; border: 0;
+}
+
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 
 /* ── Navigation ───────────────────────────────────────────────── */
 .nav {
@@ -154,9 +223,11 @@ body {
 
 /* ── Layout ───────────────────────────────────────────────────── */
 .page {
-  max-width: 1100px;
-  margin: 0 auto;
-  padding: 28px 24px;
+  /* Legacy page wrapper: AppShell's main column already pads the content. */
+  max-width: 1200px;
+  width: 100%;
+  margin: 0;
+  padding: 0;
 }
 
 .page-header {
@@ -1482,7 +1553,7 @@ code {
   font-size: 18px;
   line-height: 1.4;
   flex-shrink: 0;
-  color: #d97706;
+  color: var(--warn);
 }
 
 .config-banner-body { flex: 1; }
@@ -1557,7 +1628,7 @@ code {
 @media (max-width: 700px) {
   .section-row { grid-template-columns: 1fr; }
   .stat-grid { grid-template-columns: repeat(2, 1fr); }
-  .page { padding: 16px; }
+  .page { padding: 0; }
   .nav { padding: 0 16px; }
   .config-banner-form { flex-direction: column; }
   .cost-compare-grid { flex-direction: column; }

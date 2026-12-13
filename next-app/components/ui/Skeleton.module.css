@@ -1,0 +1,9 @@
+.sk {
+  display: block;
+  background: var(--surface2);
+  border-radius: var(--radius-sm);
+  animation: pulse 1.4s ease-in-out infinite;
+}
+.lines { display: flex; flex-direction: column; gap: var(--sp-2); }
+@keyframes pulse { 0%, 100% { opacity: 1; } 50% { opacity: 0.55; } }
+@media (prefers-reduced-motion: reduce) { .sk { animation: none; } }

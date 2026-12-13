@@ -1,0 +1,29 @@
+.tabs {
+  display: flex;
+  gap: 22px;
+  border-bottom: 1px solid var(--border);
+  overflow-x: auto;
+}
+.tab {
+  padding: 10px 2px;
+  font-size: var(--fs-md);
+  color: var(--text2);
+  text-decoration: none;
+  border-bottom: 2px solid transparent;
+  margin-bottom: -1px;
+  white-space: nowrap;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.tab:hover { color: var(--text); }
+.on, .on:hover { color: var(--accent); font-weight: var(--fw-semibold); border-bottom-color: var(--accent); }
+.count {
+  font-size: var(--fs-xs);
+  font-weight: var(--fw-medium);
+  color: var(--muted);
+  background: var(--surface2);
+  border-radius: var(--radius-pill);
+  padding: 0 7px;
+  font-variant-numeric: tabular-nums;
+}
