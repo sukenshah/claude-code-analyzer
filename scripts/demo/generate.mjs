@@ -340,6 +340,11 @@ function genSession(S) {
   const skillNames = ["code-review", "simplify", "feature-dev:feature-dev", "usage-report", "engineering:testing-strategy", "loop", "schedule", "init", "security-review", "update-config", "claude-api", "run"];
   emit(base({ type: "attachment", timestamp: iso(t), attachment: { type: "skill_listing", isInitial: true, skillCount: skillNames.length, names: skillNames, content: skillNames.map((n) => `- ${n}: ${BOILER}`).join("\n") } }));
   if (S.i % 5 === 0) emit(base({ type: "attachment", timestamp: iso(t), attachment: { type: "deferred_tools_delta", addedNames: ["mcp__claude-artifacts__publish_version", "mcp__usage-analyzer__get_usage_summary"] } }));
+  // Context tax sources: tool/agent listings, MCP server instructions and hook-injected context (sizes matter, text is filler).
+  emit(base({ type: "attachment", timestamp: iso(t), attachment: { type: "deferred_tools_delta", addedNames: ["WebFetch", "WebSearch"], addedLines: Array.from({ length: 40 }, (_, k) => `Tool${k}: ${BOILER}`), removedNames: [] } }));
+  emit(base({ type: "attachment", timestamp: iso(t), attachment: { type: "agent_listing_delta", isInitial: true, addedTypes: ["Explore", "general-purpose", "code-reviewer"], addedLines: Array.from({ length: 12 }, (_, k) => `- agent${k}: ${BOILER}`) } }));
+  emit(base({ type: "attachment", timestamp: iso(t), attachment: { type: "mcp_instructions_delta", addedNames: ["claude-artifacts", "usage-analyzer"], addedBlocks: [BOILER.repeat(9), BOILER.repeat(4)] } }));
+  if (S.i % 3 !== 1) emit(base({ type: "attachment", timestamp: iso(t), attachment: { type: "hook_additional_context", hookName: "SessionStart", hookEvent: "SessionStart", hookKinds: ["OfficialPluginHookText superpowers@claude-plugins-official"], content: [BOILER.repeat(14)] } }));
   if (S.i % 4 === 0) emit(base({ type: "attachment", timestamp: iso(t), attachment: { type: "command_permissions" } }));
   if (FEAT.skills.has(S.i) && S.i % 2 === 0) emit(base({ type: "attachment", timestamp: iso(t), attachment: { type: "invoked_skills", skills: [{ name: pick(["feature-dev:feature-dev", "engineering:testing-strategy"]) }] } }));
   for (let k = 0; k < int(1, 3); k++) emit(base({ type: "attachment", timestamp: iso(t), attachment: { type: "hook_success", hookEvent: "SessionStart", durationMs: int(40, 400), exitCode: 0 } }));
@@ -378,6 +383,7 @@ function genSession(S) {
     if (origin === "human" && S.i % 8 === 6 && p === 1) origin = "peer";
 
     const promptStart = t;
+    if (S.i % 2 === 0 && origin === "human") emit(base({ type: "attachment", timestamp: iso(t), attachment: { type: "hook_additional_context", hookName: "UserPromptSubmit", hookEvent: "UserPromptSubmit", hookKinds: ["PluginHookText memory-guard@acme-plugins"], content: [BOILER.repeat(3)] } }));
     userRow({ promptId, origin, permissionMode: mode, entrypoint: "cli", message: { role: "user", content: text } });
     if (origin === "human" || origin === "peer") history.push({ display: text, pastedContents: {}, timestamp: t, project: cwd, ...(chance(0.7) ? { sessionId: sid } : {}) });
     t += int(600, 3000);

@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useEffect, useMemo, useState } from "react";
-import type { CostReconciliation, SessionReconciliation, SkillAnalytics, EfficiencyInsights, CodeChurn, CompactionQuality } from "@claude-analyzer/analyzer";
+import type { ContextTax, CostReconciliation, SessionReconciliation, SkillAnalytics, EfficiencyInsights, CodeChurn, CompactionQuality } from "@claude-analyzer/analyzer";
 import type { ActiveSession, GlobalSummary, SessionSummary } from "@/lib/types";
 import { fmtCost } from "@/lib/api";
 import { useFilters, withFilters } from "@/hooks/useFilters";
@@ -64,11 +64,12 @@ function buildFindings(args: {
   drift: ReturnType<typeof scopedDrift>;
   sessions: SessionSummary[];
   skills: SkillAnalytics | null;
+  tax: ContextTax | null;
   eff: Efficiency | null;
   compaction: CompactionQuality | null;
 }): Finding[] {
   const out: Finding[] = [];
-  const { drift, sessions, skills, eff, compaction } = args;
+  const { drift, sessions, skills, tax, eff, compaction } = args;
   if (drift && drift.reported > 0 && Math.abs(drift.pct) > drift.threshold) {
     const one = drift.top && Math.abs(drift.top.delta) > 0.6 * Math.abs(drift.delta);
     out.push({
@@ -99,6 +100,14 @@ function buildFindings(args: {
       href: "/spend?tab=skills",
     });
   }
+  if (tax && tax.share > 0.1) {
+    out.push({
+      tone: "warn",
+      title: `Context tax is ${(tax.share * 100).toFixed(0)}% of spend`,
+      body: `${fmtCost(tax.totalCost)} on injected context${tax.topSource ? `, mostly ${tax.topSource.name}` : ""} · ≈${fmtBig(tax.tokensPerPrompt)} tokens per prompt`,
+      href: "/context?tab=tax",
+    });
+  }
   if (eff && eff.codeChurn.thrashFiles > 0) {
     out.push({
       tone: "neutral",
@@ -121,6 +130,7 @@ export function Overview() {
   const eff = useApi<Efficiency>(withFilters("/api/efficiency", f.query));
   const recon = useApi<CostReconciliation>("/api/reconciliation");
   const skills = useApi<SkillAnalytics>(withFilters("/api/skills", f.query));
+  const tax = useApi<ContextTax>(withFilters("/api/context-tax", f.query));
   const compaction = useApi<CompactionResponse>("/api/compaction");
   const live = useActiveSessions();
   const { sessions, error: sessionsError } = useAllSessions({ days: f.days, project: f.project });
@@ -166,8 +176,8 @@ export function Overview() {
   }, [summary.data, f.days]);
 
   const findings = useMemo(
-    () => (sessions ? buildFindings({ drift, sessions, skills: skills.data, eff: eff.data, compaction: compaction.data?.quality ?? null }) : null),
-    [drift, sessions, skills.data, eff.data, compaction.data],
+    () => (sessions ? buildFindings({ drift, sessions, skills: skills.data, tax: tax.data, eff: eff.data, compaction: compaction.data?.quality ?? null }) : null),
+    [drift, sessions, skills.data, tax.data, eff.data, compaction.data],
   );
 
   const rangeLabel = f.days ? `Last ${f.days} days` : summary.data?.dailyStats.length

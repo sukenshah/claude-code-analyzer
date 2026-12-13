@@ -11,7 +11,7 @@ import type { SubagentInfo } from "./subagents.js";
 import type { TurnRecord, SessionRecord, ProjectRecord, GlobalSummary, SessionMeta } from "./types.js";
 
 export type { TurnRecord, SessionRecord, ProjectRecord, GlobalSummary };
-export type { TokenUsage, CostBreakdown, DailyStats, ScanEntry, ClaudeMdFile, ClaudeMdSummary, SessionMeta, CompactEvent, PermissionModeChange, ReportedCost, ReportedModelCost, ReportedWindow, ThinkingDropEvent, LatencyMeta, LatencyPart, TimelineEvent, TimelineEventKind, SkillMeta, ArtifactMeta, BackgroundTaskMeta, ScheduledFireMeta, CronTaskMeta, SkillInvocation, SkillListingMeta, SkillInvocationSource, InstructionLoad, InstructionKind, InstructionScope, InstructionTrigger, FileChurnEntry, ApiRequestMeta } from "./types.js";
+export type { TokenUsage, CostBreakdown, DailyStats, ScanEntry, ClaudeMdFile, ClaudeMdSummary, SessionMeta, CompactEvent, PermissionModeChange, ReportedCost, ReportedModelCost, ReportedWindow, ThinkingDropEvent, LatencyMeta, LatencyPart, TimelineEvent, TimelineEventKind, SkillMeta, ArtifactMeta, BackgroundTaskMeta, ScheduledFireMeta, CronTaskMeta, SkillInvocation, SkillListingMeta, SkillInvocationSource, InstructionLoad, InstructionKind, InstructionScope, InstructionTrigger, FileChurnEntry, ApiRequestMeta, ContextInjection, ContextInjectionKind } from "./types.js";
 export { calculateCost, sumUsage, sumCost, formatCost, estimateCacheMissCost, getModelPricing, isKnownModel, simulateCost } from "./cost.js";
 export type { ModelPricing, CacheSplit } from "./cost.js";
 export { buildEfficiencyInsights, buildPermissionModeStats, buildCompactionQuality, POST_COMPACT_TURNS } from "./analytics.js";
@@ -220,3 +220,5 @@ async function analyzeInner(forceRefresh: boolean): Promise<AnalysisResult> {
   endScan();
   return { projects, sessions, allTurns: dedupedTurns, summary, newFilesScanned, subagents };
 }
+export { buildContextTax } from "./context-tax.js";
+export type { ContextTax, ContextTaxSource, ContextTaxSession, ContextTaxKind, ContextTaxKindRow } from "./context-tax.js";

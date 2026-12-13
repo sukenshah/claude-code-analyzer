@@ -1,6 +1,6 @@
 # packages/mcp
 
-stdio MCP server `usage-analyzer` (`src/index.ts` creates the `McpServer` and calls `registerTools`). All 23 tools are registered in `src/tools.ts` inside `registerTools(server)` and read data via `@claude-analyzer/analyzer`.
+stdio MCP server `usage-analyzer` (`src/index.ts` creates the `McpServer` and calls `registerTools`). All 24 tools are registered in `src/tools.ts` inside `registerTools(server)` and read data via `@claude-analyzer/analyzer`.
 
 ## Tool definition pattern
 Each tool is a `server.registerTool("get_xxx", { description, inputSchema: { ...zod fields with .describe() } }, async (args) => ...)` block. Handlers call `getResult()` (cached analysis; `refresh_cache` forces a rescan), filter by project / `days` (`cutoffDate`), and return a single `{ content: [{ type: "text", text }] }` string.

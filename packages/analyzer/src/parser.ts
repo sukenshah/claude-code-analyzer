@@ -7,7 +7,7 @@ import { CHARS_PER_TOKEN } from "./claude-md.js";
 import { recordTaskStatus, recordScheduledFire, recordCronCarry } from "./background.js";
 import { EDIT_TOOLS, MAX_CHURN_PROMPTS, MAX_EDIT_HISTORY, relPath, absPath, emptyChurn, capChurn } from "./churn.js";
 import { emptyApiRequests, bump, modelDiffers } from "./api-requests.js";
-import type { FileChurnEntry, PermissionModeChange, CronTaskMeta, BackgroundTaskMeta, ScheduledFireMeta, ArtifactMeta, TurnRecord, ScanEntry, SessionMeta, LatencyMeta, LatencyPart, CompactEvent, ReportedCost, TimelineEvent, SkillInvocation, SkillMeta, InstructionLoad } from "./types.js";
+import type { FileChurnEntry, PermissionModeChange, CronTaskMeta, BackgroundTaskMeta, ScheduledFireMeta, ArtifactMeta, TurnRecord, ScanEntry, SessionMeta, LatencyMeta, LatencyPart, CompactEvent, ReportedCost, TimelineEvent, SkillInvocation, SkillMeta, InstructionLoad, ContextInjection, ContextInjectionKind } from "./types.js";
 
 interface RawUsage {
   input_tokens?: number;
@@ -75,6 +75,12 @@ interface RawLine {
     path?: string;
     reason?: string;
     files?: Array<{ path?: string; type?: string; content?: string }>;
+    hookName?: string;
+    hookKinds?: string[];
+    addedLines?: string[];
+    addedBlocks?: string[];
+    surfacedDefinitions?: unknown[];
+    toolInputCopies?: Array<{ copy?: string }>;
   };
   requestId?: string;
   thinkingDurationMs?: number;
@@ -232,6 +238,44 @@ export function addInstructionLoad(list: InstructionLoad[], load: Omit<Instructi
   list.push({ ...load, tokens, count: 1 });
 }
 
+export const MAX_CONTEXT_INJECTIONS = 600;
+
+const sumLen = (a: unknown): number => Array.isArray(a) ? a.reduce((n: number, x) => n + (typeof x === "string" ? x.length : 0), 0) : 0;
+
+/** Plugin id from hookKinds tokens like "OfficialPluginHookText superpowers@claude-plugins-official". */
+export function hookPlugin(kinds: unknown): string {
+  if (Array.isArray(kinds)) for (const k of kinds) for (const tok of String(k).split(/\s+/)) if (tok.includes("@")) return tok;
+  return Array.isArray(kinds) && kinds.some((k) => /Plugin/i.test(String(k))) ? "(unnamed plugin hook)" : "(settings hook)";
+}
+
+/** Context-injection records (sizes only) for one attachment; empty for other attachment types. */
+export function contextInjectionsOf(a: NonNullable<RawLine["attachment"]>, ts: string, agentId: string | null): ContextInjection[] {
+  const mk = (kind: ContextInjectionKind, name: string, event: string, chars: number): ContextInjection[] =>
+    chars > 0 ? [{ ts, kind, name, event, chars, agentId }] : [];
+  switch (a.type) {
+    case "hook_additional_context":
+      return mk("hook", hookPlugin(a.hookKinds), a.hookEvent ?? a.hookName ?? "", sumLen(a.content));
+    case "deferred_tools_delta": {
+      const defs = Array.isArray(a.surfacedDefinitions) ? a.surfacedDefinitions : [];
+      let dchars = 0;
+      for (const d of defs) { try { dchars += JSON.stringify((d as { definition?: unknown })?.definition ?? d).length; } catch { /* ignore */ } }
+      return [...mk("tools", "deferred tools", "", sumLen(a.addedLines)), ...mk("tools", "surfaced tool schemas", "", dchars)];
+    }
+    case "deferred_tools_record": {
+      const copies = Array.isArray(a.toolInputCopies) ? a.toolInputCopies : [];
+      return mk("tools", "deferred tools", "", copies.reduce((n, c) => n + (typeof c?.copy === "string" ? c.copy.length : 0), 0));
+    }
+    case "mcp_instructions_delta": {
+      const names = a.addedNames ?? [], blocks = a.addedBlocks ?? [];
+      return blocks.flatMap((b, i) => mk("mcp", names[i] ?? "(unknown server)", "", typeof b === "string" ? b.length : 0));
+    }
+    case "agent_listing_delta":
+      return mk("agents", "agent listing", "", sumLen(a.addedLines));
+    default:
+      return [];
+  }
+}
+
 export function emptyMeta(): SessionMeta {
   return {
     aiTitle: null, entrypoint: null, gitBranch: null, permissionMode: null, permissionTimeline: [], commandPermissionEvents: 0, version: null,
@@ -252,6 +296,8 @@ export function emptyMeta(): SessionMeta {
     cronTasks: [],
     fileChurn: [],
     apiRequests: emptyApiRequests(),
+    contextInjections: [],
+    contextInjectionsDropped: 0,
   };
 }
 
@@ -337,6 +383,7 @@ export async function parseFile(entry: ScanEntry): Promise<{ turns: TurnRecord[]
   const mcpToolSet = new Set<string>();
   const skills = meta.skills!;
   const instructionLoads = meta.instructionLoads!;
+  const ctxInjections = meta.contextInjections!;
   const skillNamesListed = new Set<string>();
   const bgTasks = new Map<string, BackgroundTaskMeta>();
   const fires: ScheduledFireMeta[] = [];
@@ -532,6 +579,14 @@ export async function parseFile(entry: ScanEntry): Promise<{ turns: TurnRecord[]
         addInstructionLoad(instructionLoads, {
           ts, path: a.path, kind: instructionKind(a.path), scope: "nested", chars, trigger: "nested", isSubagent: !!entry.isSubagent,
         });
+      }
+    }
+
+    // Injected context besides the prompt: sizes only, never the text.
+    if (parsed.type === "attachment" && parsed.attachment) {
+      const ts = parsed.timestamp ?? lastSeenTimestamp ?? "";
+      for (const inj of contextInjectionsOf(parsed.attachment, ts, entry.isSubagent ? entry.agentId ?? "subagent" : null)) {
+        if (ctxInjections.length < MAX_CONTEXT_INJECTIONS) ctxInjections.push(inj); else meta.contextInjectionsDropped!++;
       }
     }
 

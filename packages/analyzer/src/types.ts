@@ -230,6 +230,24 @@ export interface SessionMeta {
   fileChurn?: FileChurnEntry[];
   // Aggregates of api-request / api-request-shape / api-request-route records.
   apiRequests?: ApiRequestMeta;
+  // Context Claude Code injected besides the user prompt (hooks, tool listings, MCP instructions, agent listing). Sizes only.
+  contextInjections?: ContextInjection[];
+  // Injections seen beyond MAX_CONTEXT_INJECTIONS (not stored).
+  contextInjectionsDropped?: number;
+}
+
+export type ContextInjectionKind = "hook" | "tools" | "mcp" | "agents";
+
+export interface ContextInjection {
+  ts: string;
+  kind: ContextInjectionKind;
+  // hook: plugin id (or "(settings hook)"); tools: "deferred tools" / "surfaced tool schemas"; mcp: server name; agents: "agent listing".
+  name: string;
+  // Hook event (UserPromptSubmit, SessionStart, ...); empty for other kinds.
+  event: string;
+  chars: number;
+  // Subagent id when injected into a subagent's context, else null (main thread).
+  agentId: string | null;
 }
 
 export interface FileChurnEntry {

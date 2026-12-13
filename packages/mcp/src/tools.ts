@@ -3,7 +3,7 @@ import { join } from "path";
 import { homedir } from "os";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
-import { analyze, formatCost, simulateCost, isKnownModel, getActiveSessions, getLiveSessionView, readStatsCache, buildLongTermHistory, buildEfficiencyInsights, buildPermissionModeStats, buildCompactionQuality, buildCostReconciliation, buildSubagentAnalytics, buildSkillAnalytics, buildArtifactAnalytics, buildBackgroundAnalytics, buildCodeChurn, readFileHistoryStats, buildApiRequestStats, searchPrompts, buildInstructionLoadAnalytics, readProjectMemory, resolveClaudeProjectsDir, getProjectName } from "@claude-analyzer/analyzer";
+import { analyze, formatCost, simulateCost, isKnownModel, getActiveSessions, getLiveSessionView, readStatsCache, buildLongTermHistory, buildEfficiencyInsights, buildPermissionModeStats, buildCompactionQuality, buildCostReconciliation, buildSubagentAnalytics, buildSkillAnalytics, buildContextTax, buildArtifactAnalytics, buildBackgroundAnalytics, buildCodeChurn, readFileHistoryStats, buildApiRequestStats, searchPrompts, buildInstructionLoadAnalytics, readProjectMemory, resolveClaudeProjectsDir, getProjectName } from "@claude-analyzer/analyzer";
 import type { AnalysisResult } from "@claude-analyzer/analyzer";
 
 let cachedResult: AnalysisResult | null = null;
@@ -1372,6 +1372,53 @@ export function registerTools(server: McpServer): void {
         ``,
         `Listed but never invoked (${a.neverInvoked.length}):`,
         ...(unused.length ? unused : ["  (none)"]),
+      ].join("\n");
+      return { content: [{ type: "text", text }] };
+    }
+  );
+
+  // ── get_context_tax ──────────────────────────────────────────────────────────
+
+  server.registerTool(
+    "get_context_tax",
+    {
+      description:
+        "Context tax: tokens Claude Code injects besides your prompt (plugin/settings hooks per event, tool listings, MCP server " +
+        "instructions, agent listing, skill listing, CLAUDE.md/memory) and their estimated cost (cache-write once + cache-read on " +
+        "each later turn). Shows per-source and per-session overhead, tokens and dollars per prompt. Answers which plugin, hook or MCP server costs most.",
+      inputSchema: {
+        project: z.string().optional().describe("Project name/path substring to filter. Omit for all projects."),
+        days: z.number().optional().default(0).describe("Lookback window in days by session last activity (default 0 = all time)."),
+        limit: z.number().optional().default(15).describe("Rows per table (default 15)."),
+      },
+    },
+    async (input) => {
+      const result = await getResult();
+      const a = buildContextTax(result.sessions.values(), { days: input.days, project: input.project });
+      if (a.sessionsInScope === 0) return { content: [{ type: "text", text: "No sessions found in scope." }] };
+      const n = input.limit ?? 15;
+      const srcRows = a.sources.slice(0, n).map((r) =>
+        `  ${`${r.kind}: ${r.name}${r.event ? ` (${r.event})` : ""}`.slice(0, 52).padEnd(52)} ${String(r.injections).padStart(6)} inj  ${fmtTokens(Math.round(r.tokens)).padStart(7)} tok  ${formatCost(r.cost).padStart(10)}  ${(r.share * 100).toFixed(1).padStart(5)}%`);
+      const kindRows = a.byKind.map((k) => `  ${k.kind.padEnd(14)} ${fmtTokens(Math.round(k.tokens)).padStart(7)} tok  ${formatCost(k.cost).padStart(10)}  ${(k.share * 100).toFixed(1).padStart(5)}%`);
+      const sessRows = a.sessions.slice(0, n).map((r) =>
+        `  ${r.sessionId.slice(0, 8)} ${(r.title ?? r.projectName).slice(0, 36).padEnd(36)} ${String(r.prompts).padStart(4)} prompts  ${formatCost(r.cost).padStart(10)} (${(r.share * 100).toFixed(1)}% of session)  top: ${r.topSource ?? "n/a"}`);
+      const text = [
+        `Context tax${input.project ? ` (project: ${input.project})` : ""}${input.days ? ` (last ${input.days}d)` : ""}`,
+        ``,
+        `Sessions:        ${a.sessionsInScope} (${a.sessionsWithTax} with injected context)`,
+        `Total tax:       ${formatCost(a.totalCost)} = ${(a.share * 100).toFixed(1)}% of ${formatCost(a.spend)} spend`,
+        `Tokens injected: ${fmtTokens(Math.round(a.totalTokens))} (~${fmtTokens(Math.round(a.tokensPerPrompt))} per prompt, ${formatCost(a.costPerPrompt)} per prompt, ${a.prompts} prompts)`,
+        ``,
+        `By kind:`,
+        ...(kindRows.length ? kindRows : ["  (none)"]),
+        ``,
+        `Top sources:`,
+        ...(srcRows.length ? srcRows : ["  (none)"]),
+        ``,
+        `Top sessions:`,
+        ...(sessRows.length ? sessRows : ["  (none)"]),
+        ``,
+        `(estimate: each injection = cache-write at injection + cache-read on every later turn of its thread; one-time sources occur once, UserPromptSubmit hooks every prompt)`,
       ].join("\n");
       return { content: [{ type: "text", text }] };
     }

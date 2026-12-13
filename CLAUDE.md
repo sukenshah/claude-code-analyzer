@@ -20,7 +20,7 @@ Local app to inspect Claude Code JSONL session logs for token usage and cost per
 
 ```
 packages/analyzer/   Core JSONL parser + SQLite cache (~/.claude-analyzer/cache.db) + analytics builders  (see its CLAUDE.md)
-packages/mcp/        MCP server (23 tools, stdio transport)                                             (see its CLAUDE.md)
+packages/mcp/        MCP server (24 tools, stdio transport)                                             (see its CLAUDE.md)
 next-app/            Next.js app — API routes + React UI (localhost:3737)                              (see its CLAUDE.md)
 scripts/demo/        Synthetic Claude Code data generator + runner (npm run demo)
 docs/                ROADMAP, DESIGN_SYSTEM, GLOSSARY, UX_AUDIT, EFFICIENCY_MAP
@@ -76,6 +76,7 @@ To use from another project, add to their `.mcp.json`:
 - `get_subagent_analytics` — subagent cost by type, requested vs actual model, mismatches, top agents
 - `get_cost_reconciliation` — computed cost vs Claude Code's self-reported cost, per model and per session drift
 - `get_skill_analytics` — skill/plugin ROI, listing overhead, listed-but-never-invoked skills
+- `get_context_tax` — injected-context overhead (hooks per plugin/event, tool listings, MCP instructions, agent/skill listing, CLAUDE.md): tokens + cost per source/session/prompt
 - `search_prompt_history` — search `history.jsonl` by text/regex, project, days; hits link to session and prompt cost
 - `get_artifact_analytics` — published artifacts per session, versions, cost of producing prompts
 - `get_memory_overview` — auto-memory per project: counts by type, token size, dead links / unindexed memories

@@ -207,10 +207,10 @@ describe("cutoffDate", () => {
 // ─── Tool registration ────────────────────────────────────────────────────────
 
 describe("registerTools", () => {
-  test("registers exactly 23 tools", () => {
+  test("registers exactly 24 tools", () => {
     const server = new MockServer();
     registerTools(server as unknown as McpServer);
-    expect(server.registered().length).toBe(23);
+    expect(server.registered().length).toBe(24);
   });
 
   test("registers expected tool names, no forecast tool", () => {
@@ -237,6 +237,7 @@ describe("registerTools", () => {
     expect(names).toContain("get_code_churn");
     expect(names).toContain("get_api_request_stats");
     expect(names).toContain("get_skill_analytics");
+    expect(names).toContain("get_context_tax");
     expect(names).toContain("get_artifact_analytics");
     expect(names).toContain("get_background_tasks");
     expect(names).toContain("search_prompt_history");
@@ -784,6 +785,34 @@ describe("get_efficiency_insights latency section", () => {
     expect(text).toMatch(/Tool execution:.*50%/);
     expect(text).toMatch(/Subagent time \(runs in parallel/);
     expect(text).toMatch(/Bash/);
+  });
+});
+
+// ─── get_context_tax ─────────────────────────────────────────────────────────
+
+describe("get_context_tax", () => {
+  test("reports sources, kinds and per-prompt overhead", async () => {
+    const turns = [makeTurn({ promptId: "p1" }), makeTurn({ promptId: "p1" })];
+    const contextInjections = [
+      { ts: "2000-01-01T00:00:00.000Z", kind: "mcp" as const, name: "claude-artifacts", event: "", chars: 3500, agentId: null },
+      { ts: "2000-01-01T00:00:00.000Z", kind: "hook" as const, name: "superpowers@market", event: "UserPromptSubmit", chars: 350, agentId: null },
+    ];
+    const session = makeSession({ turns, meta: { ...EMPTY_META, contextInjections } });
+    const project = makeProject({ sessions: [session] });
+    setCachedResult(makeResult({ projects: new Map([[project.projectKey, project]]), sessions: new Map([[session.sessionId, session]]) }));
+    const server = new MockServer();
+    registerTools(server as unknown as McpServer);
+    const text = await server.text("get_context_tax", { days: 0 });
+    expect(text).toContain("mcp: claude-artifacts");
+    expect(text).toContain("hook: superpowers@market (UserPromptSubmit)");
+    expect(text).toContain("Tokens injected");
+  });
+
+  test("no sessions in scope", async () => {
+    setCachedResult(makeResult());
+    const server = new MockServer();
+    registerTools(server as unknown as McpServer);
+    expect(await server.text("get_context_tax", { days: 0, project: "zzz-none" })).toContain("No sessions");
   });
 });
 

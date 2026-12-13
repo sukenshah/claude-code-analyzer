@@ -1,0 +1,10 @@
+.stack { display: flex; flex-direction: column; gap: var(--sp-4); }
+.link { color: var(--accent); text-decoration: none; }
+.link:hover { text-decoration: underline; }
+.muted { color: var(--muted); }
+.mono { font-family: var(--font-mono); }
+.shareCell { display: flex; align-items: center; gap: var(--sp-2); min-width: 140px; }
+.track { flex: 1; height: 8px; background: var(--surface2); border-radius: var(--radius-pill); overflow: hidden; }
+.fill { display: block; height: 100%; background: var(--accent); border-radius: var(--radius-pill); }
+.pct { min-width: 3.5em; text-align: right; font-variant-numeric: tabular-nums; color: var(--text2); font-size: var(--fs-sm); }
+.note { margin: var(--sp-3) 0 0; font-size: var(--fs-sm); color: var(--muted); line-height: 1.5; }
