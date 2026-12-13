@@ -1,12 +1,22 @@
-import { buildEfficiencyInsights, buildCodeChurn, buildApiRequestStats } from "@claude-analyzer/analyzer";
+import { buildEfficiencyInsights, buildCodeChurn, buildApiRequestStats, filterSessions } from "@claude-analyzer/analyzer";
 import type { EfficiencyInsights, CodeChurn, ApiRequestStats } from "@claude-analyzer/analyzer";
 import { ensureLoaded } from "./cache";
 
-export async function buildEfficiencyReport(): Promise<EfficiencyInsights & { codeChurn: CodeChurn; apiRequests: ApiRequestStats }> {
+/** Efficiency bundle. With days/project, only sessions matching filterSessions (and their turns) are included. */
+export async function buildEfficiencyReport(
+  opts: { days?: number; project?: string } = {},
+): Promise<EfficiencyInsights & { codeChurn: CodeChurn; apiRequests: ApiRequestStats }> {
   const analysis = await ensureLoaded();
+  const scoped = opts.days || opts.project;
+  const sessions = scoped ? filterSessions(analysis.sessions.values(), opts) : [...analysis.sessions.values()];
+  let turns = analysis.allTurns;
+  if (scoped) {
+    const ids = new Set(sessions.map((s) => s.sessionId));
+    turns = turns.filter((t) => ids.has(t.sessionId));
+  }
   return {
-    ...buildEfficiencyInsights(analysis.allTurns, analysis.sessions.values()),
-    codeChurn: buildCodeChurn(analysis.sessions.values(), { limit: 15 }),
-    apiRequests: buildApiRequestStats(analysis.sessions.values()),
+    ...buildEfficiencyInsights(turns, sessions),
+    codeChurn: buildCodeChurn(sessions, { limit: 15 }),
+    apiRequests: buildApiRequestStats(sessions),
   };
 }

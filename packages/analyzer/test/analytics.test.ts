@@ -122,6 +122,26 @@ describe("buildEfficiencyInsights", () => {
     expect(ins.byWeekday[1]!.turns).toBe(2); // Jan 1 2024 is a Monday
   });
 
+  test("hour × weekday matrix sums cost, turns and distinct prompts per UTC cell", () => {
+    const turns = [
+      turn({ uuid: "a", timestamp: "2024-01-01T10:00:00.000Z", promptId: "p1" }), // Mon 10
+      turn({ uuid: "b", timestamp: "2024-01-01T10:30:00.000Z", promptId: "p1" }), // same prompt
+      turn({ uuid: "c", timestamp: "2024-01-01T11:05:00.000Z", promptId: "p1" }), // prompt continues into 11
+      turn({ uuid: "d", timestamp: "2024-01-07T23:59:00.000Z", promptId: "p2" }), // Sun 23
+    ];
+    const ins = buildEfficiencyInsights(turns, [session(turns)]);
+    expect(ins.hourWeekday).toHaveLength(7);
+    expect(ins.hourWeekday[1]).toHaveLength(24);
+    const mon10 = ins.hourWeekday[1]![10]!;
+    expect(mon10.turns).toBe(2);
+    expect(mon10.prompts).toBe(1);
+    expect(mon10.cost).toBeCloseTo(turns[0]!.cost.totalCost * 2, 10);
+    expect(ins.hourWeekday[1]![11]!).toMatchObject({ turns: 1, prompts: 0 });
+    expect(ins.hourWeekday[0]![23]!).toMatchObject({ turns: 1, prompts: 1 });
+    const total = ins.hourWeekday.flat().reduce((s, c) => s + c.turns, 0);
+    expect(total).toBe(4);
+  });
+
   test("turn duration, tools, denials, api errors, thinking", () => {
     const turns = [
       turn({ uuid: "a", usage: { input_tokens: 0, output_tokens: 1_000_000, cache_creation_input_tokens: 0, cache_read_input_tokens: 0 }, thinkingTokens: 250_000 }),

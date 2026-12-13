@@ -17,6 +17,7 @@ export { buildEfficiencyInsights, buildPermissionModeStats, buildCompactionQuali
 export { buildCostReconciliation, reconcileSession, isTurnReported, addReportedCost } from "./reconcile.js";
 export { buildSubagentInfos, buildSubagentAnalytics, readSubagentMeta, isModelMismatch } from "./subagents.js";
 export type { SubagentInfo, SubagentMetaFile, SubagentAnalytics } from "./subagents.js";
+export { filterSessions, promptCostsBySession } from "./prompt-cost.js";
 export { buildSkillAnalytics } from "./skills.js";
 export type { SkillAnalytics, SkillRow, SkillPluginRow, SkillListingOverhead, UnusedSkillRow } from "./skills.js";
 export { buildBackgroundAnalytics, readScheduledJobs, resolveJobsDir } from "./background.js";
@@ -40,7 +41,7 @@ export { readProjectMemory, parseFrontmatter } from "./memory.js";
 export type { ProjectMemoryReport, MemoryEntry, MemoryIndex, MemoryIndexEntry } from "./memory.js";
 export type { CostReconciliation, ModelReconciliation, SessionReconciliation } from "./reconcile.js";
 export type {
-  EfficiencyInsights, CadenceStats, TemporalBucket, CacheMissReasonRow, ToolReliabilityRow, PermissionDenialRow,
+  EfficiencyInsights, CadenceStats, TemporalBucket, HourWeekdayCell, CacheMissReasonRow, ToolReliabilityRow, PermissionDenialRow,
   ContextBucketRow, ContextTopSessionRow, OriginRow, EffortRow, ThinkingDropSummary, LatencySummary, LatencyThread,
   PermissionModeRow, PermissionModeStats, CompactionQuality, CompactionQualityRow, CompactionQualityGroup,
 } from "./analytics.js";

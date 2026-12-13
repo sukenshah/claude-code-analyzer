@@ -136,9 +136,9 @@ chosen direction. Starts after Phase 3, or earlier if you want new pages built i
 | #   | Feature | Status | Notes |
 |-----|---------|--------|-------|
 | 4.1 | UX audit of the current app | done | Pages, navigation, information hierarchy, pain points; inventory of report cards added in Phases 1–3 |
-| 4.2 | Mockups of 2–3 design directions | in progress | Published as artifacts; covers dashboard, project, session, efficiency |
-| 4.3 | Chosen direction → design system | todo | Tokens (color, type, spacing), components, light/dark, chart style |
-| 4.4 | UI refresh implementation | todo | Incremental, page by page; no data or API changes |
+| 4.2 | Mockups of 2–3 design directions | done | Published as artifacts; covers dashboard, project, session, efficiency |
+| 4.3 | Chosen direction → design system | done | Tokens (color, type, spacing), components, light/dark, chart style |
+| 4.4 | UI refresh implementation | in progress | Incremental, page by page; shell + Overview done, other pages next |
 
 ---
 
@@ -208,3 +208,7 @@ chosen direction. Starts after Phase 3, or earlier if you want new pages built i
 ### Log — 4.1 UX audit / 4.2 Mockups
 - 2026-12-13: 4.1 done — `docs/UX_AUDIT.md` (page inventory, nav, hierarchy, visual system, pain points, proposed IA). 4.2: canvas "Usage analyzer UI redesign directions" (private artifact https://claude.ai/artifact/P3TwFgTJ55NbMbAmLj6dXk) with three Overview directions on the same IA and real aggregates (project names anonymised): A Ledger (light, grouped labelled sidebar, KPI cards, stacked daily spend, "needs attention"), B Console (dark, dense top-tab dev tool, mono numbers, hour heatmap, live sessions + alerts), C Story (findings-first, serif headline sentence, finding cards with actions). Waiting on a pick before mocking Session/Efficiency pages and 4.3.
 - 2026-12-13: User picked A Ledger, with dark mode and B's hour × weekday heatmap in place of bar charts. Canvas now has A across all pages: Overview (light + dark), About & help, Spend, Agents & Automation, Time & Activity (the /efficiency split, card mapping in `docs/EFFICIENCY_MAP.md`), Context & Memory (Limits, Compaction tabs), Quality & Output, Prompt history, Plans. Shared tokens are CSS custom properties with a `.dark` override (seed for 4.3). Session/Project page mocks still to do.
+
+### Log — 4.3 Design system / 4.4 UI refresh
+- 2026-12-13: 4.3 done. Ledger tokens in `globals.css` (light default, `[data-theme="dark"]`; type, spacing, radius, heat ramp `--h0..4`, model palette `--m1..5`; legacy `--bg2/--green/...` aliased so old pages follow both themes), Inter via `next/font`. Components in `next-app/components/ui/` with CSS modules: AppShell, PageHeader (+RangeControl, ProjectSelect), RefreshControl, Tabs (`?tab=`), Card/Grid/Stack, KpiCard/KpiRow, ShareBar, Heatmap, TrendSpark, DataTable, Badge, EmptyState, Skeleton, Segmented, ThemeToggle. Hooks: `useFilters` (URL `days`/`project`), `useApi`/`useRefreshKey`, `useProjects`, `useAllSessions`. Contract in `docs/DESIGN_SYSTEM.md`.
+- 2026-12-13: 4.4 started. AppShell replaces the icon nav on every route. New routes `/spend`, `/agents`, `/time` (render EfficiencyReport until the split), `/context` (Compaction / Limits tabs), `/sessions` (list from per-project APIs); `/compaction` and `/context-limit` redirect (next.config). Analyzer: `EfficiencyInsights.hourWeekday[weekday 0=Sun][hour]` = `{cost, turns, prompts}` (UTC, prompts counted at their first turn); `/api/efficiency` and `/api/skills` accept `days`/`project`. Overview rebuilt: KPIs (spend + reconciliation drift, subagent share, cache reads, limit hits/compactions), hour × weekday heatmap with by-model share and 30-day trend, Live now, Needs attention (drift, limit hits, mid-work compactions, never-used skills, thrash files, cache-miss waste), recent sessions, long-term history. By-model and trend stay all-projects (summary API is unscoped). Old `Dashboard.tsx` (model cost simulator, projects table) is no longer routed; its simulator belongs on Spend. Remaining: migrate Spend, Agents, Time, Context, Quality, History, Plans, Insights, Info, Session and Project pages.

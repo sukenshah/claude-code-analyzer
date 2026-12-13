@@ -17,6 +17,14 @@ export interface TemporalBucket {
   cost: number;
 }
 
+// One cell of the hour × weekday grid (UTC, same convention as byHour/byWeekday).
+// prompts = distinct promptIds whose earliest turn falls in this cell.
+export interface HourWeekdayCell {
+  turns: number;
+  cost: number;
+  prompts: number;
+}
+
 export interface CacheMissReasonRow {
   reason: string;
   tokens: number;
@@ -284,6 +292,8 @@ export interface EfficiencyInsights {
   // Temporal: how usage spreads across hour-of-day and weekday (UTC).
   byHour: TemporalBucket[];
   byWeekday: TemporalBucket[];
+  // hourWeekday[weekday 0=Sun..6=Sat][hour 0..23], UTC.
+  hourWeekday: HourWeekdayCell[][];
   // Model switching within a single session.
   modelSwitching: {
     totalSessions: number;
@@ -395,6 +405,26 @@ export function buildEfficiencyInsights(
       wdTurns[wd]++;
       wdCost[wd] += t.cost.totalCost;
     }
+  }
+  const hourWeekday: HourWeekdayCell[][] = Array.from({ length: 7 }, () =>
+    Array.from({ length: 24 }, () => ({ turns: 0, cost: 0, prompts: 0 })),
+  );
+  const promptFirst = new Map<string, string>();
+  for (const t of turns) {
+    const ms = Date.parse(t.timestamp);
+    if (Number.isNaN(ms)) continue;
+    const d = new Date(ms);
+    const cell = hourWeekday[d.getUTCDay()]![d.getUTCHours()]!;
+    cell.turns++;
+    cell.cost += t.cost.totalCost;
+    if (t.promptId) {
+      const prev = promptFirst.get(t.promptId);
+      if (!prev || t.timestamp < prev) promptFirst.set(t.promptId, t.timestamp);
+    }
+  }
+  for (const ts of promptFirst.values()) {
+    const d = new Date(Date.parse(ts));
+    hourWeekday[d.getUTCDay()]![d.getUTCHours()]!.prompts++;
   }
   const byHour: TemporalBucket[] = hourTurns.map((turns, h) => ({
     label: `${String(h).padStart(2, "0")}:00`,
@@ -706,6 +736,7 @@ export function buildEfficiencyInsights(
     cadence,
     byHour,
     byWeekday,
+    hourWeekday,
     modelSwitching: {
       totalSessions,
       sessionsWithMultipleModels,
