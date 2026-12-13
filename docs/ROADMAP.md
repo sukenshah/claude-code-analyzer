@@ -135,8 +135,8 @@ chosen direction. Starts after Phase 3, or earlier if you want new pages built i
 
 | #   | Feature | Status | Notes |
 |-----|---------|--------|-------|
-| 4.1 | UX audit of the current app | todo | Pages, navigation, information hierarchy, pain points; inventory of report cards added in Phases 1–3 |
-| 4.2 | Mockups of 2–3 design directions | todo | Published as artifacts; covers dashboard, project, session, efficiency |
+| 4.1 | UX audit of the current app | done | Pages, navigation, information hierarchy, pain points; inventory of report cards added in Phases 1–3 |
+| 4.2 | Mockups of 2–3 design directions | in progress | Published as artifacts; covers dashboard, project, session, efficiency |
 | 4.3 | Chosen direction → design system | todo | Tokens (color, type, spacing), components, light/dark, chart style |
 | 4.4 | UI refresh implementation | todo | Incremental, page by page; no data or API changes |
 
