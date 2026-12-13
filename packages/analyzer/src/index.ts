@@ -28,6 +28,10 @@ export type { CodeChurn, ChurnFileRow, FileHistoryStats, HumanEdits, HumanEditRo
 export { buildApiRequestStats, mergeApiRequests, modelDiffers } from "./api-requests.js";
 export type { ApiRequestStats } from "./api-requests.js";
 export { buildArtifactAnalytics } from "./artifacts.js";
+export { searchArtifacts, ARTIFACT_SEARCH_FIELDS } from "./artifact-search.js";
+export type { ArtifactSearchOptions, ArtifactSearchResult, ArtifactSearchHit, ArtifactSnippet, ArtifactSearchField, ArtifactKindFilter, ArtifactRailRow } from "./artifact-search.js";
+export { htmlToText, artifactTextPieces } from "./artifact-text.js";
+export type { ArtifactTextRow, ArtifactTextPiece, ArtifactTextKind } from "./artifact-text.js";
 export type { ArtifactAnalytics, ArtifactRow, ArtifactSessionRow } from "./artifacts.js";
 export { readPromptHistory, searchPrompts, encodeProjectKey, resolveHistoryFile } from "./history.js";
 export type { HistoryEntry, PromptHit, PromptSearchOptions, PromptSearchResult } from "./history.js";
@@ -103,7 +107,7 @@ export async function getActiveSessions(thresholdMs = 10 * 60 * 1000, extraSessi
       const parsed = await parseFile(entry);
       turns = parsed.turns;
       meta = parsed.meta;
-      saveTurns(entry.filePath, entry.sessionId, entry.projectKey, entry.isSubagent, entry.agentId, turns, meta);
+      saveTurns(entry.filePath, entry.sessionId, entry.projectKey, entry.isSubagent, entry.agentId, turns, meta, parsed.artifactTexts);
     }
 
     allTurns.push(...turns);
@@ -196,7 +200,7 @@ async function analyzeInner(forceRefresh: boolean): Promise<AnalysisResult> {
       const parsed = await parseFile(entry);
       turns = parsed.turns;
       meta = parsed.meta;
-      saveTurns(entry.filePath, entry.sessionId, entry.projectKey, entry.isSubagent, entry.agentId, turns, meta);
+      saveTurns(entry.filePath, entry.sessionId, entry.projectKey, entry.isSubagent, entry.agentId, turns, meta, parsed.artifactTexts);
       newFilesScanned++;
     }
     const p = getScanProgress();

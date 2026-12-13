@@ -10,14 +10,14 @@ Core library (`@claude-analyzer/analyzer`): parses Claude Code JSONL logs into `
 - `cost.ts` — model pricing/cost math; imports types only (bundled client-side via the `@claude-analyzer/analyzer/cost` subpath).
 - `prompt-cost.ts` — `promptCostsBySession`, `filterSessions`, `clipSessions` (day-window clipping).
 - `analytics.ts` — efficiency insights, permission-mode stats, latency, cadence. `reconcile.ts` — cost reconciliation vs `cost-state`.
-- Feature builders: `skills.ts`, `artifacts.ts`, `background.ts`, `churn.ts`, `api-requests.ts`, `subagents.ts`, `instruction-loads.ts`, `claude-md.ts`, `memory.ts`, `context-tax.ts`, `injections.ts` (context-injection aggregates), `recommendations.ts`.
+- Feature builders: `skills.ts`, `artifacts.ts`, `artifact-search.ts` / `artifact-text.ts` (FTS5 artifact text search), `background.ts`, `churn.ts`, `api-requests.ts`, `subagents.ts`, `instruction-loads.ts`, `claude-md.ts`, `memory.ts`, `context-tax.ts`, `injections.ts` (context-injection aggregates), `recommendations.ts`.
 - External readers: `history.ts` (history.jsonl search), `stats-cache.ts`, `live-sessions.ts` (session registry).
 
 ## Conventions
 - A turn is one API response; Claude Code writes one JSONL line per content block, so the parser dedupes by `message.id` (later lines merge into the first).
 - Bump `SCHEMA_VERSION` in `cache.ts` whenever the cached `SessionMeta` shape or the parsing semantics change; a mismatch drops and rebuilds the cache. Add a one-line note for the new version in the schema comment block at the top of `cache.ts`. `loadCachedMeta` must default any new field so older rows still load.
 - Keep `cost.ts` free of fs/sqlite imports.
-- Privacy: persist only what analytics need (counts, hashes, ids, paths, short truncated text such as timeline prompts at 200 chars). Never store full prompt, tool-output or file contents; churn compares edits by hash only.
+- Privacy: persist only what analytics need (counts, hashes, ids, paths, short truncated text such as timeline prompts at 200 chars). Never store full prompt, tool-output or file contents; churn compares edits by hash only. Sole exception: `artifact_text` (cache db, separate from `SessionMeta`) stores searchable artifact text (HTML visible text, edit new_text, file names; 200 KB/version cap) for artifact search; keep it local and out of `SessionMeta`/API payloads except as short snippets.
 
 ## Env overrides
 `CLAUDE_DATA_DIR` (projects dir), `CLAUDE_HOME_DIR`, `CLAUDE_HISTORY_FILE`, `CLAUDE_JOBS_DIR`, `CLAUDE_SESSIONS_DIR`, `CLAUDE_STATS_CACHE_FILE`, `CLAUDE_ANALYZER_CACHE_DIR` (cache location), `CLAUDE_ANALYZER_SCAN_DELAY_MS` (artificial scan delay for splash testing). The demo runner sets all of these.

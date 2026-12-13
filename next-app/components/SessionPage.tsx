@@ -344,6 +344,7 @@ export function SessionPage() {
                 rows={artifacts} rowKey={(a) => a.slug} caption="Artifacts"
                 columns={[
                   { key: "a", header: "Artifact", render: (a) => safeHref(a.url) ? <a className={s.link} href={safeHref(a.url)} target="_blank" rel="noreferrer">{a.title ?? a.slug}</a> : (a.title ?? <span className={s.mono}>{a.slug}</span>) },
+                  { key: "find", header: "Find", render: (a) => <Link className={s.link} href={`/artifacts?q=${encodeURIComponent(a.slug)}`}>Search →</Link> },
                   { key: "v", header: "Versions", numeric: true, render: (a) => a.versions },
                   { key: "act", header: "Actions", render: (a) => <span className={s.mono}>{Object.entries(a.actions).map(([k, v]) => `${k}:${v}`).join(" ")}</span> },
                   {

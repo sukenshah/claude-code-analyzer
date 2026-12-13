@@ -3,6 +3,7 @@ import { mkdirSync, statSync, existsSync } from "fs";
 import { join } from "path";
 import { homedir } from "os";
 import type { TurnRecord, SessionMeta } from "./types.js";
+import type { ArtifactTextRow } from "./artifact-text.js";
 import { calculateCost } from "./cost.js";
 import { emptyMeta, emptyLatency, emptySkills } from "./parser.js";
 import { emptyApiRequests } from "./api-requests.js";
@@ -32,7 +33,8 @@ const DB_PATH = join(DB_DIR, "cache.db");
 // v20: contextInjections (hook / tool-listing / MCP-instruction / agent-listing sizes) in session meta.
 // v21: humanEdits (edited_text_file paths/times) and FileChurnEntry.editTs in session meta.
 // v22: contextInjections stored as per-(kind,name,event,agent) aggregates with epoch-second timestamps (no 600 cap, deferred_tools_record dropped); humanEdits split into shellCount (Claude's own Bash) vs outsideCount.
-const SCHEMA_VERSION = 22;
+// v23: artifact_text (+ FTS5 index artifact_text_fts) alongside the per-file cache: searchable artifact text, replaced per source file.
+const SCHEMA_VERSION = 23;
 
 let db: Database.Database | null = null;
 
@@ -44,10 +46,32 @@ function getDb(): Database.Database {
   db.pragma("foreign_keys = ON");
   const currentVersion = db.pragma("user_version", { simple: true }) as number;
   if (currentVersion !== SCHEMA_VERSION) {
-    db.exec("DROP TABLE IF EXISTS turns; DROP TABLE IF EXISTS parsed_files;");
+    db.exec("DROP TABLE IF EXISTS turns; DROP TABLE IF EXISTS parsed_files; DROP TABLE IF EXISTS artifact_text_fts; DROP TABLE IF EXISTS artifact_text;");
     db.pragma(`user_version = ${SCHEMA_VERSION}`);
   }
   db.exec(`
+    CREATE TABLE IF NOT EXISTS artifact_text (
+      id          INTEGER PRIMARY KEY,
+      source_file TEXT NOT NULL,
+      session_id  TEXT,
+      slug        TEXT NOT NULL,
+      url         TEXT,
+      version     TEXT,
+      ts          TEXT,
+      prompt_id   TEXT,
+      kind        TEXT NOT NULL,
+      field       TEXT NOT NULL,
+      text        TEXT NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS idx_artifact_text_file ON artifact_text(source_file);
+    CREATE VIRTUAL TABLE IF NOT EXISTS artifact_text_fts USING fts5(text, content='artifact_text', content_rowid='id');
+    CREATE TRIGGER IF NOT EXISTS artifact_text_ai AFTER INSERT ON artifact_text BEGIN
+      INSERT INTO artifact_text_fts(rowid, text) VALUES (new.id, new.text);
+    END;
+    CREATE TRIGGER IF NOT EXISTS artifact_text_ad AFTER DELETE ON artifact_text BEGIN
+      INSERT INTO artifact_text_fts(artifact_text_fts, rowid, text) VALUES ('delete', old.id, old.text);
+    END;
+
     CREATE TABLE IF NOT EXISTS parsed_files (
       path        TEXT PRIMARY KEY,
       mtime       INTEGER NOT NULL,
@@ -130,6 +154,7 @@ export function saveTurns(
   agentId: string | null,
   turns: TurnRecord[],
   meta: SessionMeta,
+  artifactTexts: ArtifactTextRow[] = [],
 ): void {
   const stat = statSync(filePath);
   const d = getDb();
@@ -152,7 +177,20 @@ export function saveTurns(
        @prompt_id, @prompt_origin, @tool_use_count, @effort)
   `);
 
+  const insertText = d.prepare(`
+    INSERT INTO artifact_text (source_file, session_id, slug, url, version, ts, prompt_id, kind, field, text)
+    VALUES (@source_file, @session_id, @slug, @url, @version, @ts, @prompt_id, @kind, @field, @text)
+  `);
+
   d.transaction(() => {
+    // Rows of a re-parsed file are replaced wholesale (the delete trigger keeps the FTS index in step).
+    d.prepare("DELETE FROM artifact_text WHERE source_file = ?").run(filePath);
+    for (const r of artifactTexts) {
+      insertText.run({
+        source_file: filePath, session_id: sessionId, slug: r.slug, url: r.url ?? null, version: r.version ?? null,
+        ts: r.ts, prompt_id: r.promptId, kind: r.kind, field: r.field, text: r.text,
+      });
+    }
     insertFile.run({
       path: filePath,
       mtime: Math.floor(stat.mtimeMs),
@@ -291,7 +329,32 @@ export function loadCachedMeta(filePath: string): SessionMeta {
 
 export function clearCache(): void {
   const d = getDb();
-  d.exec("DELETE FROM turns; DELETE FROM parsed_files;");
+  d.exec("DELETE FROM turns; DELETE FROM parsed_files; DELETE FROM artifact_text;");
+}
+
+export interface ArtifactTextDbRow {
+  id: number; source_file: string; session_id: string | null; slug: string; url: string | null; version: string | null;
+  ts: string | null; prompt_id: string | null; kind: string; field: string; text: string;
+}
+
+/** FTS5 matches ordered by bm25 (lower = better). `match` must be a valid FTS5 expression. */
+export function ftsArtifactText(match: string, field: string | null, limit: number): Array<ArtifactTextDbRow & { rank: number }> {
+  return getDb().prepare(`
+    SELECT t.*, bm25(artifact_text_fts) AS rank FROM artifact_text_fts
+    JOIN artifact_text t ON t.id = artifact_text_fts.rowid
+    WHERE artifact_text_fts MATCH @match AND (@field IS NULL OR t.field = @field)
+    ORDER BY rank LIMIT @limit
+  `).all({ match, field, limit }) as Array<ArtifactTextDbRow & { rank: number }>;
+}
+
+/** Stream stored artifact text rows (optionally one field), for scans the FTS index cannot answer (regex, punctuation). */
+export function iterArtifactText(field: string | null): IterableIterator<ArtifactTextDbRow> {
+  return getDb().prepare("SELECT * FROM artifact_text WHERE (@field IS NULL OR field = @field)").iterate({ field }) as IterableIterator<ArtifactTextDbRow>;
+}
+
+/** Rows of one kind/field metadata only (no text), used for per-artifact kind/version/content coverage. */
+export function artifactTextMeta(): Array<Omit<ArtifactTextDbRow, "text"> & { len: number; title: string | null }> {
+  return getDb().prepare("SELECT id, source_file, session_id, slug, url, version, ts, prompt_id, kind, field, length(text) AS len, CASE WHEN field = 'title' THEN text END AS title FROM artifact_text").all() as Array<Omit<ArtifactTextDbRow, "text"> & { len: number; title: string | null }>;
 }
 
 export function closeDb(): void {

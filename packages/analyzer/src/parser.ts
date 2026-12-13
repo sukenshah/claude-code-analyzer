@@ -8,6 +8,8 @@ import { recordTaskStatus, recordScheduledFire, recordCronCarry } from "./backgr
 import { aggregateInjections, type InjectionOccurrence } from "./injections.js";
 import { EDIT_TOOLS, bashPathTokens, tokenKeys, SHELL_FALLBACK_MS, MAX_CHURN_PROMPTS, MAX_CHURN_EDIT_TS, MAX_HUMAN_EDITS, MAX_EDIT_HISTORY, relPath, absPath, emptyChurn, capChurn } from "./churn.js";
 import { emptyApiRequests, bump, modelDiffers } from "./api-requests.js";
+import { artifactTextPieces, MAX_ARTIFACT_TEXT_ROWS } from "./artifact-text.js";
+import type { ArtifactTextRow, ArtifactTextPiece } from "./artifact-text.js";
 import type { FileChurnEntry, PermissionModeChange, CronTaskMeta, BackgroundTaskMeta, ScheduledFireMeta, ArtifactMeta, TurnRecord, ScanEntry, SessionMeta, LatencyMeta, LatencyPart, CompactEvent, ReportedCost, TimelineEvent, SkillInvocation, SkillMeta, InstructionLoad, ContextInjectionKind, HumanEditEntry } from "./types.js";
 
 interface RawUsage {
@@ -363,7 +365,7 @@ function startTimeIso(v: unknown): string | null {
 
 const HOOK_ATTACHMENT_TYPES = new Set(["hook_success", "hook_non_blocking_error", "async_hook_response"]);
 
-export async function parseFile(entry: ScanEntry): Promise<{ turns: TurnRecord[]; meta: SessionMeta }> {
+export async function parseFile(entry: ScanEntry): Promise<{ turns: TurnRecord[]; meta: SessionMeta; artifactTexts: ArtifactTextRow[] }> {
   const turns: TurnRecord[] = [];
   const seenUuids = new Set<string>();
   // One API response spans several JSONL lines sharing message.id; keep one turn per id.
@@ -397,7 +399,8 @@ export async function parseFile(entry: ScanEntry): Promise<{ turns: TurnRecord[]
   let openCompact: CompactEvent | null = null;
   const skillToolIds = new Set<string>();
   const artifactEntries: ArtifactMeta[] = [];
-  const artifactPending = new Map<string, { action: string; slug?: string; title?: string; url?: string; ts: string; promptId: string | null }>();
+  const artifactPending = new Map<string, { action: string; slug?: string; title?: string; url?: string; ts: string; promptId: string | null; texts: ArtifactTextPiece[] }>();
+  const artifactTexts: ArtifactTextRow[] = [];
   const artifactTitles = new Map<string, string>();
   const addArtifact = (slug: string, action: string, ts: string, promptId: string | null, extra: { title?: string; url?: string }) => {
     artifactEntries.push({
@@ -795,7 +798,14 @@ export async function parseFile(entry: ScanEntry): Promise<{ turns: TurnRecord[]
               const resSlug = /"slug"\s*:\s*"([0-9a-f-]{36})"/.exec(text)?.[1];
               const resUrl = /"url"\s*:\s*"(https:[^"]*\/artifact\/[^"]+)"/.exec(text)?.[1];
               const slug = resSlug ?? p.slug;
-              if (slug) addArtifact(slug, p.action, parsed.timestamp ?? p.ts, p.promptId, { title: p.title, url: resUrl });
+              if (slug) {
+                addArtifact(slug, p.action, parsed.timestamp ?? p.ts, p.promptId, { title: p.title, url: resUrl });
+                const version = /"version(?:_id)?"\s*:\s*"([^"]{1,40})"/.exec(text)?.[1];
+                for (const piece of p.texts) {
+                  if (artifactTexts.length >= MAX_ARTIFACT_TEXT_ROWS) break;
+                  artifactTexts.push({ slug, url: httpsOnly(resUrl), version, ts: parsed.timestamp ?? p.ts, promptId: p.promptId, ...piece });
+                }
+              }
             }
           }
           if (block.type === "tool_result" && block.tool_use_id && pendingEdits.has(block.tool_use_id)) {
@@ -878,6 +888,7 @@ export async function parseFile(entry: ScanEntry): Promise<{ turns: TurnRecord[]
           // create_from_type's `slug` names the type, not the artifact: the artifact slug only comes from the result.
           slug: action !== "create" && typeof inp.slug === "string" ? inp.slug : undefined,
           title: typeof inp.title === "string" ? inp.title : undefined,
+          texts: artifactTextPieces(block.name, inp),
         });
       } else if (block.name === "Artifact") {
         const inp = (block as { input?: Record<string, unknown> }).input ?? {};
@@ -1042,5 +1053,5 @@ export async function parseFile(entry: ScanEntry): Promise<{ turns: TurnRecord[]
   meta.timeline = timeline.sort((a, b) => a.ts.localeCompare(b.ts));
   meta.reportedCost = [...costBySegment.values()].reduce<ReportedCost | null>((acc, r) => addReportedCost(acc, r), null);
   lat.toolExecWallMs = unionMs(toolExecIntervals);
-  return { turns, meta };
+  return { turns, meta, artifactTexts };
 }

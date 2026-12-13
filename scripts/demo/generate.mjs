@@ -415,10 +415,10 @@ function genSession(S) {
     if (FEAT.artifacts.has(S.i) && p === 1) {
       const slug = uuid(), shortId = hex(10);
       const toolId = `toolu_${hex(20)}`;
-      assistant([{ type: "tool_use", id: toolId, name: "mcp__claude-artifacts__publish_version", input: { title: `${proj.name} weekly report`, content: "<!DOCTYPE html><html><body><h1>Report</h1></body></html>" } }]);
+      assistant([{ type: "tool_use", id: toolId, name: "mcp__claude-artifacts__publish_version", input: { title: `${proj.name} weekly report`, content: `<!DOCTYPE html><html><head><title>${proj.name} weekly report</title><style>body{font-family:sans-serif}</style></head><body><h1>Report</h1><p>Spend for ${proj.name} this week: cache hit rate improved, subagent cost fell &amp; compaction count stayed flat.</p><ul><li>Dashboard refresh</li><li>Cost reconciliation notes</li></ul><script>window.__demo = true;</script></body></html>` } }]);
       toolResult(toolId, "mcp__claude-artifacts__publish_version", { text: JSON.stringify({ slug, version: "v1", url: `https://artifacts.example.com/artifact/${shortId}` }) });
       const t2 = `toolu_${hex(20)}`;
-      assistant([{ type: "tool_use", id: t2, name: "mcp__claude-artifacts__edit_version", input: { slug, base_version: "v1", edits: [{ old_text: "Report", new_text: "Weekly report" }] } }]);
+      assistant([{ type: "tool_use", id: t2, name: "mcp__claude-artifacts__edit_version", input: { slug, base_version: "v1", edits: [{ old_text: "Report", new_text: "Weekly report" }, { old_text: "Dashboard refresh", new_text: "Dashboard refresh and anomaly review" }] } }]);
       toolResult(t2, "mcp__claude-artifacts__edit_version", { text: JSON.stringify({ slug, version: "v2", url: `https://artifacts.example.com/artifact/${shortId}` }) });
     }
     if (FEAT.subagents.has(S.i) && p === 0 || (FEAT.subagents.has(S.i) && p === 3 && chance(0.6))) {

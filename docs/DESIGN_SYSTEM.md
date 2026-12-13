@@ -123,7 +123,7 @@ Pages are client components when they use the hooks. The root layout wraps pages
 ### AppShell
 Applied once in `app/layout.tsx` via `ClientLayout`; pages never render it. Sidebar groups are `NAV_GROUPS` in
 `AppShell.tsx` (Overview, Sessions; Analyse: Spend `/spend`, Context & Memory `/context`, Agents & Automation `/agents`,
-Time & Activity `/time`, Quality & Output `/quality`; Find: Prompt history `/history`, Plans `/plans`, Claude insights
+Time & Activity `/time`, Quality & Output `/quality`; Find: Prompt history `/history`, Artifacts `/artifacts`, Plans `/plans`, Claude insights
 `/insights`; Projects with cost from `/api/projects`; About & help `/info`; theme toggle). Active state comes from the
 pathname; `also` lists extra prefixes (e.g. `/session/` marks Sessions). Add a route there when you add a page.
 

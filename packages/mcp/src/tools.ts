@@ -3,7 +3,7 @@ import { join } from "path";
 import { homedir } from "os";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
-import { analyze, formatCost, simulateCost, isKnownModel, getActiveSessions, getLiveSessionView, readStatsCache, buildLongTermHistory, buildEfficiencyInsights, buildPermissionModeStats, buildCompactionQuality, buildCostReconciliation, buildSubagentAnalytics, buildSkillAnalytics, buildContextTax, buildArtifactAnalytics, buildBackgroundAnalytics, buildCodeChurn, buildHumanEdits, readFileHistoryStats, buildApiRequestStats, searchPrompts, buildInstructionLoadAnalytics, buildRecommendations, clipSessions, readProjectMemory, resolveClaudeProjectsDir, getProjectName } from "@claude-analyzer/analyzer";
+import { analyze, formatCost, simulateCost, isKnownModel, getActiveSessions, getLiveSessionView, readStatsCache, buildLongTermHistory, buildEfficiencyInsights, buildPermissionModeStats, buildCompactionQuality, buildCostReconciliation, buildSubagentAnalytics, buildSkillAnalytics, buildContextTax, buildArtifactAnalytics, searchArtifacts, buildBackgroundAnalytics, buildCodeChurn, buildHumanEdits, readFileHistoryStats, buildApiRequestStats, searchPrompts, buildInstructionLoadAnalytics, buildRecommendations, clipSessions, readProjectMemory, resolveClaudeProjectsDir, getProjectName } from "@claude-analyzer/analyzer";
 import type { AnalysisResult } from "@claude-analyzer/analyzer";
 
 let cachedResult: AnalysisResult | null = null;
@@ -1668,6 +1668,49 @@ export function registerTools(server: McpServer): void {
         ...(goalRows.length === 0 ? ["  (no goal-category data)"] : goalRows),
       ].join("\n");
 
+      return { content: [{ type: "text", text }] };
+    }
+  );
+
+  // ── search_artifacts ─────────────────────────────────────────────────────────
+
+  server.registerTool(
+    "search_artifacts",
+    {
+      description:
+        "Search published artifacts (claude-artifacts MCP): title, slug/url, project, session title, the prompts that produced each version, " +
+        "and stored content (visible HTML text of publish_version, new text of edit_version, served file names of publish_files; file " +
+        "contents are not in the logs). Plain text (FTS ranked, title matches boosted) or regex. Empty query lists artifacts newest first. " +
+        "Each hit shows project, versions, cost, session id and match snippets with the version they came from.",
+      inputSchema: {
+        query: z.string().optional().default("").describe("Text to search for (empty lists all artifacts)."),
+        regex: z.boolean().optional().default(false).describe("Treat query as a regular expression (max 200 chars)."),
+        fields: z.array(z.enum(["title", "content", "prompts", "meta"])).optional().describe("Fields to search (default all). meta = slug/url, project, session title."),
+        kind: z.enum(["publish", "edit", "files", "create"]).optional().describe("Only artifacts with a version of this kind."),
+        has_content: z.boolean().optional().default(false).describe("Only artifacts with stored text content (publish_version / edit_version)."),
+        project: z.string().optional().describe("Project name/key substring filter."),
+        days: z.number().optional().default(0).describe("Lookback window in days (default 0 = all time)."),
+        limit: z.number().optional().default(10).describe("Max artifacts to list (default 10)."),
+      },
+    },
+    async (input) => {
+      const result = await getResult();
+      const r = searchArtifacts({
+        q: input.query, regex: input.regex, fields: input.fields, kind: input.kind, hasContent: input.has_content,
+        project: input.project, days: input.days, limit: input.limit, sessions: result.sessions.values(),
+      });
+      if (r.error) return { content: [{ type: "text", text: r.error }] };
+      if (r.total === 0) return { content: [{ type: "text", text: `No matching artifacts (${r.scopeArtifacts} in scope).` }] };
+      const rows = r.hits.flatMap((h) => [
+        `  ${h.lastTs.slice(0, 16).replace("T", " ")}  ${h.title ?? h.slug}  [${h.projectName}]  ${h.versions} version${h.versions === 1 ? "" : "s"}  ${formatCost(h.cost)}${h.kinds.length ? `  (${h.kinds.join("/")})` : ""}`,
+        `    slug ${h.slug}${h.url ? `  ${h.url}` : ""}  session ${h.primarySessionId}`,
+        ...h.snippets.map((s) => `    ${s.field}${s.version ? ` ${s.version}` : ""}: ${s.clipStart ? "…" : ""}${s.text.replace(/\s+/g, " ")}${s.clipEnd ? "…" : ""}`),
+      ]);
+      const text = [
+        `Artifact search: ${r.total} match${r.total === 1 ? "" : "es"} of ${r.scopeArtifacts} artifacts (${r.withContent} with stored content), showing ${r.hits.length}${r.truncated ? " [regex scan hit the time budget: partial results]" : ""}`,
+        ``,
+        ...rows,
+      ].join("\n");
       return { content: [{ type: "text", text }] };
     }
   );

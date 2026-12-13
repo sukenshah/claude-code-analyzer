@@ -133,7 +133,7 @@ function link(h: HistoryEntry, idx: SessionIdx[]): { sessionId?: string; promptI
 export const MAX_REGEX_LENGTH = 200;
 export const REGEX_BUDGET_MS = 1500;
 // Group containing a quantifier that is itself quantified, e.g. (a+)+ or (.*)* or (a*){2,}.
-const NESTED_QUANTIFIER = /\([^)]*[+*][^)]*\)[+*{]/;
+export const NESTED_QUANTIFIER = /\([^)]*[+*][^)]*\)[+*{]/;
 
 /** Case-insensitive substring (default) or regex search over everything typed to Claude Code, newest first. */
 export function searchPrompts(query: string, opts: PromptSearchOptions = {}, history?: HistoryEntry[]): PromptSearchResult {

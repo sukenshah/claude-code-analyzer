@@ -140,7 +140,7 @@ This repo already ships a `.mcp.json`, so the tools are available when you work 
 | Sessions | `get_session_list`, `get_session_detail`, `get_active_sessions`, `search_prompt_history` |
 | Context | `get_compaction_stats`, `get_context_limit_stats`, `get_context_tax`, `get_memory_overview` |
 | Efficiency | `get_efficiency_insights`, `get_api_request_stats`, `get_code_churn`, `get_recommendations` |
-| Agents and automation | `get_subagent_analytics`, `get_skill_analytics`, `get_background_tasks`, `get_artifact_analytics` |
+| Agents and automation | `get_subagent_analytics`, `get_skill_analytics`, `get_background_tasks`, `get_artifact_analytics`, `search_artifacts` |
 | Quality and ROI | `get_session_quality`, `get_productivity_roi` |
 | Maintenance | `refresh_cache` |
 

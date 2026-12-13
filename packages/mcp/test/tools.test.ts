@@ -1,7 +1,15 @@
-import { test, describe, beforeEach, afterEach, expect } from "vitest";
+import { test, describe, beforeEach, afterEach, expect, vi } from "vitest";
 import { mkdtempSync, writeFileSync, rmSync } from "fs";
 import { tmpdir } from "os";
 import { join } from "path";
+
+// Isolate the analyzer cache db (artifact search reads it) from the real ~/.claude-analyzer.
+vi.hoisted(() => {
+  const { mkdtempSync: mk } = require("fs") as typeof import("fs");
+  const { tmpdir: td } = require("os") as typeof import("os");
+  const { join: j } = require("path") as typeof import("path");
+  process.env.CLAUDE_ANALYZER_CACHE_DIR = mk(j(td(), "mcp-test-cache-"));
+});
 import { fmtTokens, cutoffDate, setCachedResult, registerTools } from "../src/tools.js";
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import type {
@@ -207,10 +215,10 @@ describe("cutoffDate", () => {
 // ─── Tool registration ────────────────────────────────────────────────────────
 
 describe("registerTools", () => {
-  test("registers exactly 25 tools", () => {
+  test("registers exactly 26 tools", () => {
     const server = new MockServer();
     registerTools(server as unknown as McpServer);
-    expect(server.registered().length).toBe(25);
+    expect(server.registered().length).toBe(26);
   });
 
   test("registers expected tool names, no forecast tool", () => {
@@ -242,6 +250,7 @@ describe("registerTools", () => {
     expect(names).toContain("get_artifact_analytics");
     expect(names).toContain("get_background_tasks");
     expect(names).toContain("search_prompt_history");
+    expect(names).toContain("search_artifacts");
     expect(names).not.toContain("get_cost_forecast");
   });
 });
@@ -884,6 +893,24 @@ describe("get_artifact_analytics", () => {
     const server = new MockServer();
     registerTools(server as unknown as McpServer);
     expect(await server.text("get_artifact_analytics", { days: 0, project: "zzz-none" })).toContain("No sessions");
+  });
+});
+
+describe("search_artifacts", () => {
+  test("lists and searches artifacts by title, with guards", async () => {
+    const turn = makeTurn({ promptId: "p1" });
+    const artifacts = [{ slug: "11111111-2222-3333-4444-555555555555", title: "Zebra Report", firstTs: "2024-06-15T10:00:00.000Z", lastTs: "2024-06-15T10:05:00.000Z", versions: 2, actions: { publish: 2 }, promptIds: ["p1"] }];
+    const session = makeSession({ turns: [turn], meta: { ...EMPTY_META, artifacts } });
+    const project = makeProject({ sessions: [session] });
+    setCachedResult(makeResult({ projects: new Map([[project.projectKey, project]]), sessions: new Map([[session.sessionId, session]]) }));
+    const server = new MockServer();
+    registerTools(server as unknown as McpServer);
+    const all = await server.text("search_artifacts", { query: "", regex: false, has_content: false, days: 0, limit: 10 });
+    expect(all).toContain("1 match");
+    expect(all).toContain("11111111-2222-3333-4444-555555555555");
+    expect(await server.text("search_artifacts", { query: "11111111", regex: false, has_content: false, days: 0, limit: 10 })).toContain("1 match");
+    expect(await server.text("search_artifacts", { query: "nothing-here", regex: false, has_content: false, days: 0, limit: 10 })).toContain("No matching artifacts");
+    expect(await server.text("search_artifacts", { query: "(a+)+", regex: true, has_content: false, days: 0, limit: 10 })).toContain("nested quantifiers");
   });
 });
 

@@ -52,7 +52,7 @@ export interface ArtifactAnalytics {
  */
 export function buildArtifactAnalytics(
   sessions: Iterable<SessionRecord>,
-  opts: { days?: number; project?: string; limit?: number } = {},
+  opts: { days?: number; project?: string; projectKey?: string; limit?: number } = {},
 ): ArtifactAnalytics {
   const list = filterSessions(sessions, opts);
 

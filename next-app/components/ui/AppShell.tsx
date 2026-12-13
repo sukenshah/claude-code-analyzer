@@ -25,6 +25,7 @@ export const NAV_GROUPS: { label?: string; items: NavItem[] }[] = [
   ] },
   { label: "Find", items: [
     { href: "/history", label: "Prompt history" },
+    { href: "/artifacts", label: "Artifacts" },
     { href: "/plans", label: "Plans" },
     { href: "/insights", label: "Claude insights" },
   ] },
