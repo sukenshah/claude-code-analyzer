@@ -107,7 +107,7 @@ Show Claude Code's self-reported session cost next to our computed cost; flag dr
 | #   | Feature | Status | Data source |
 |-----|---------|--------|-------------|
 | 2.1 | Session timeline & recaps (was #6) | done | `system/away_summary`, `ai-title`, `custom-title`, `agent-name`, `last-prompt` |
-| 2.2 | Skill & plugin ROI (was #7) | todo | `attachment/invoked_skills`, `skill_listing` |
+| 2.2 | Skill & plugin ROI (was #7) | done | `attachment/invoked_skills`, `skill_listing` |
 | 2.3 | Real CLAUDE.md load tracking (was #8) | todo | `attachment/nested_memory`, `instructions` |
 | 2.4 | Artifact tracking (was #10) | todo | `frame-link`, `artifact-*` ledgers |
 | 2.5 | Prompt history search (was #11) | todo | `~/.claude/history.jsonl` |
@@ -161,3 +161,6 @@ chosen direction. Starts after Phase 3, or earlier if you want new pages built i
 
 ### Log — 2.1 Session timeline & recaps
 - 2026-12-13: Shipped. `SessionMeta.timeline` (recap, title, custom_title, agent_name, compaction, prompt, segment), schema 9. "Session story" card on session page; Timeline section in `get_session_detail` (no prompt text). `last-prompt` carries no text/time — unused. Title records have no timestamp → take preceding record's. Caps raised to 2000 prompts / 1000 other per file after 300/200 clipped the largest session (714 prompts, 296 recaps).
+
+### Log — 2.2 Skill & plugin ROI
+- 2026-12-13: Shipped. `SessionMeta.skills` (invocations from `Skill` tool_use + `invoked_skills` attachments, listing size), schema 10. `buildSkillAnalytics`, MCP `get_skill_analytics`, card on /efficiency. `invoked_skills` is a cumulative snapshot re-sent after compaction/resume — counted once per (session, skill) and only without a matching tool call. Skill cost = prompts that invoked it (overlaps across skills). Real data: 36 invocations, superpowers 32; listing ≈8.5K tokens/session (88 skills), 93 listed skills never invoked. Listing-overhead $ estimate is rough/high (counts subagent turns, which carry their own listings) — refine if it matters.

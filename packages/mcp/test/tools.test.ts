@@ -204,10 +204,10 @@ describe("cutoffDate", () => {
 // ─── Tool registration ────────────────────────────────────────────────────────
 
 describe("registerTools", () => {
-  test("registers exactly 16 tools", () => {
+  test("registers exactly 17 tools", () => {
     const server = new MockServer();
     registerTools(server as unknown as McpServer);
-    expect(server.registered().length).toBe(16);
+    expect(server.registered().length).toBe(17);
   });
 
   test("registers expected tool names, no forecast tool", () => {
@@ -230,6 +230,7 @@ describe("registerTools", () => {
     expect(names).toContain("get_cost_reconciliation");
     expect(names).toContain("get_subagent_analytics");
     expect(names).toContain("get_memory_overview");
+    expect(names).toContain("get_skill_analytics");
     expect(names).not.toContain("get_cost_forecast");
   });
 });
@@ -774,5 +775,34 @@ describe("get_efficiency_insights latency section", () => {
     expect(text).toMatch(/Tool execution:.*50%/);
     expect(text).toMatch(/Subagent time \(runs in parallel/);
     expect(text).toMatch(/Bash/);
+  });
+});
+
+// ─── get_skill_analytics ─────────────────────────────────────────────────────
+
+describe("get_skill_analytics", () => {
+  test("reports invocations, plugin rollup, listing overhead and unused skills", async () => {
+    const turn = makeTurn({ promptId: "p1" });
+    const skills = {
+      invocations: [{ ts: "2024-06-15T10:00:00.000Z", skill: "superpowers:brainstorming", plugin: "superpowers", promptId: "p1", source: "tool" as const }],
+      listing: { events: 1, initialEvents: 1, chars: 3500, maxChars: 3500, maxSkillCount: 2, names: ["superpowers:brainstorming", "superpowers:writing-plans"] },
+    };
+    const session = makeSession({ turns: [turn], meta: { ...EMPTY_META, skills } });
+    const project = makeProject({ sessions: [session] });
+    setCachedResult(makeResult({ projects: new Map([[project.projectKey, project]]), sessions: new Map([[session.sessionId, session]]) }));
+    const server = new MockServer();
+    registerTools(server as unknown as McpServer);
+    const text = await server.text("get_skill_analytics", { days: 0 });
+    expect(text).toContain("superpowers:brainstorming");
+    expect(text).toMatch(/superpowers\s+1 calls\s+1\/2 skills used/);
+    expect(text).toContain("1.0K tokens");
+    expect(text).toContain("superpowers:writing-plans");
+  });
+
+  test("no sessions in scope", async () => {
+    setCachedResult(makeResult());
+    const server = new MockServer();
+    registerTools(server as unknown as McpServer);
+    expect(await server.text("get_skill_analytics", { days: 0, project: "zzz-none" })).toContain("No sessions");
   });
 });

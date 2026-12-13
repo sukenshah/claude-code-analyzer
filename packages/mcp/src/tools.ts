@@ -3,7 +3,7 @@ import { join } from "path";
 import { homedir } from "os";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
-import { analyze, formatCost, simulateCost, isKnownModel, getActiveSessions, buildEfficiencyInsights, buildCostReconciliation, buildSubagentAnalytics, readProjectMemory, resolveClaudeProjectsDir, getProjectName } from "@claude-analyzer/analyzer";
+import { analyze, formatCost, simulateCost, isKnownModel, getActiveSessions, buildEfficiencyInsights, buildCostReconciliation, buildSubagentAnalytics, buildSkillAnalytics, readProjectMemory, resolveClaudeProjectsDir, getProjectName } from "@claude-analyzer/analyzer";
 import type { AnalysisResult } from "@claude-analyzer/analyzer";
 
 let cachedResult: AnalysisResult | null = null;
@@ -1250,6 +1250,55 @@ export function registerTools(server: McpServer): void {
         ``,
         `Top agents by cost:`,
         ...top,
+      ].join("\n");
+      return { content: [{ type: "text", text }] };
+    }
+  );
+
+  // ── get_skill_analytics ──────────────────────────────────────────────────────
+
+  server.registerTool(
+    "get_skill_analytics",
+    {
+      description:
+        "Skill and plugin ROI: which skills are invoked (Skill tool calls and slash-command attachments), how much the " +
+        "prompts that used them cost, per-plugin rollup, how many tokens the skill listing itself adds to every session " +
+        "(estimated cost), and listed skills that were never invoked.",
+      inputSchema: {
+        project: z.string().optional().describe("Project name/path substring to filter. Omit for all projects."),
+        days: z.number().optional().default(0).describe("Lookback window in days by session last activity (default 0 = all time)."),
+      },
+    },
+    async (input) => {
+      const result = await getResult();
+      const a = buildSkillAnalytics(result.sessions.values(), { days: input.days, project: input.project });
+      if (a.sessionsInScope === 0) return { content: [{ type: "text", text: "No sessions found in scope." }] };
+      const skillRows = a.skills.slice(0, 20).map((r) =>
+        `  ${r.skill.slice(0, 44).padEnd(44)} ${String(r.invocations).padStart(5)} calls  ${String(r.sessions).padStart(4)} sess  ${formatCost(r.cost).padStart(10)}  ${formatCost(r.avgCostPerInvocation)}/call`);
+      const pluginRows = a.plugins.map((p) =>
+        `  ${p.plugin.slice(0, 28).padEnd(28)} ${String(p.invocations).padStart(5)} calls  ${p.skillsInvoked}/${p.skillsListed} skills used  ${formatCost(p.cost).padStart(10)}  listing ~${fmtTokens(p.estListingTokens)} tok`);
+      const l = a.listing;
+      const unused = a.neverInvoked.slice(0, 15).map((u) => `  ${u.skill.slice(0, 50).padEnd(50)} listed in ${u.listedSessions} sessions`);
+      const text = [
+        `Skill & Plugin ROI${input.project ? ` (project: ${input.project})` : ""}${input.days ? ` (last ${input.days}d)` : ""}`,
+        ``,
+        `Sessions:     ${a.sessionsInScope} (${a.sessionsWithInvocations} invoked a skill)`,
+        `Invocations:  ${a.totalInvocations}`,
+        ``,
+        `Top skills by invocations (cost = prompts that invoked it; overlaps across skills):`,
+        ...(skillRows.length ? skillRows : ["  (none)"]),
+        ``,
+        `By plugin:`,
+        ...(pluginRows.length ? pluginRows : ["  (none)"]),
+        ``,
+        `Skill listing overhead (${l.sessionsWithListing} sessions with a listing):`,
+        `  Avg listing size:   ~${fmtTokens(Math.round(l.avgListingTokens))} tokens (${l.avgSkillsListed.toFixed(0)} skills, ~${l.avgTokensPerSkill.toFixed(0)} tokens each)`,
+        `  Listings/session:   ${l.avgListingsPerSession.toFixed(1)} (initial + deltas, incl. subagents)`,
+        `  Est. cost:          ${formatCost(l.estCost)} total, ${formatCost(l.avgEstCostPerSession)}/session`,
+        `  (estimate: listing tokens x (cache-write once + cache-read on each later turn), at the session's main model)`,
+        ``,
+        `Listed but never invoked (${a.neverInvoked.length}):`,
+        ...(unused.length ? unused : ["  (none)"]),
       ].join("\n");
       return { content: [{ type: "text", text }] };
     }

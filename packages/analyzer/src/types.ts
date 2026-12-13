@@ -187,6 +187,38 @@ export interface SessionMeta {
   latency?: LatencyMeta;
   // Recaps, title changes, agent names, compactions, prompt starts and process segments, ordered by time.
   timeline?: TimelineEvent[];
+  // Skill invocations (Skill tool calls and invoked_skills attachments) and skill-listing injections.
+  skills?: SkillMeta;
+}
+
+export type SkillInvocationSource = "tool" | "attachment";
+
+export interface SkillInvocation {
+  ts: string;
+  skill: string;
+  // Plugin prefix of "plugin:skill" names; otherwise "builtin" (bundled Claude Code skill) or "user".
+  plugin: string;
+  promptId: string | null;
+  source: SkillInvocationSource;
+}
+
+// skill_listing attachments: the available-skills list Claude Code injects into context.
+export interface SkillListingMeta {
+  // Listings injected (initial + delta) and how many of those were the full initial listing.
+  events: number;
+  initialEvents: number;
+  // Total chars injected across all listings, and the largest single listing.
+  chars: number;
+  maxChars: number;
+  // Largest skillCount seen on one listing.
+  maxSkillCount: number;
+  // Union of skill names listed.
+  names: string[];
+}
+
+export interface SkillMeta {
+  invocations: SkillInvocation[];
+  listing: SkillListingMeta;
 }
 
 // Latency for one thread kind. Main-thread files and subagent files are kept apart because

@@ -1,9 +1,9 @@
 import { sumUsage, sumCost } from "./cost.js";
 import { getProjectName, getProjectPath } from "./scanner.js";
 import { scanClaudeMd } from "./claude-md.js";
-import { emptyMeta, emptyLatency, emptyLatencyPart } from "./parser.js";
+import { emptyMeta, emptyLatency, emptyLatencyPart, emptySkills } from "./parser.js";
 import { addReportedCost } from "./reconcile.js";
-import type { LatencyMeta, LatencyPart, TurnRecord, SessionRecord, ProjectRecord, GlobalSummary, DailyStats, SessionMeta } from "./types.js";
+import type { LatencyMeta, LatencyPart, TurnRecord, SessionRecord, ProjectRecord, GlobalSummary, DailyStats, SessionMeta, SkillMeta } from "./types.js";
 
 function mergeLatencyPart(a: LatencyPart = emptyLatencyPart(), b: LatencyPart = emptyLatencyPart()): LatencyPart {
   const byTool: LatencyPart["toolExecByTool"] = {};
@@ -36,6 +36,21 @@ export function mergeToolCallCounts(a: Record<string, number>, b: Record<string,
   return out;
 }
 
+function mergeSkills(a?: SkillMeta, b?: SkillMeta): SkillMeta {
+  const x = a ?? emptySkills(), y = b ?? emptySkills();
+  return {
+    invocations: [...x.invocations, ...y.invocations].sort((p, q) => p.ts.localeCompare(q.ts)),
+    listing: {
+      events: x.listing.events + y.listing.events,
+      initialEvents: x.listing.initialEvents + y.listing.initialEvents,
+      chars: x.listing.chars + y.listing.chars,
+      maxChars: Math.max(x.listing.maxChars, y.listing.maxChars),
+      maxSkillCount: Math.max(x.listing.maxSkillCount, y.listing.maxSkillCount),
+      names: [...new Set([...x.listing.names, ...y.listing.names])],
+    },
+  };
+}
+
 export function mergeMeta(a: SessionMeta, b: SessionMeta): SessionMeta {
   return {
     aiTitle: a.aiTitle ?? b.aiTitle,
@@ -65,6 +80,7 @@ export function mergeMeta(a: SessionMeta, b: SessionMeta): SessionMeta {
     reportedCost: addReportedCost(a.reportedCost ?? null, b.reportedCost ?? null),
     latency: mergeLatency(a.latency, b.latency),
     timeline: [...(a.timeline ?? []), ...(b.timeline ?? [])].sort((x, y) => x.ts.localeCompare(y.ts)),
+    skills: mergeSkills(a.skills, b.skills),
     thinkingDrops: [...(a.thinkingDrops ?? []), ...(b.thinkingDrops ?? [])].sort((x, y) => x.timestamp.localeCompare(y.timestamp)),
   };
 }

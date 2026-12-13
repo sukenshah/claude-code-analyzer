@@ -2,7 +2,7 @@ import { createReadStream } from "fs";
 import { createInterface } from "readline";
 import { calculateCost, estimateCacheMissCost } from "./cost.js";
 import { addReportedCost } from "./reconcile.js";
-import type { TurnRecord, ScanEntry, SessionMeta, LatencyMeta, LatencyPart, CompactEvent, ReportedCost, TimelineEvent } from "./types.js";
+import type { TurnRecord, ScanEntry, SessionMeta, LatencyMeta, LatencyPart, CompactEvent, ReportedCost, TimelineEvent, SkillInvocation, SkillMeta } from "./types.js";
 
 interface RawUsage {
   input_tokens?: number;
@@ -60,6 +60,11 @@ interface RawLine {
     thinkingTurnsSent?: number;
     newlyDropped?: { blockCount?: number; turnCount?: number; reason?: string; reasonCounts?: Record<string, number> };
     clientChange?: { kinds?: string | string[] };
+    skills?: Array<{ name?: string }>;
+    names?: string[];
+    skillCount?: number;
+    isInitial?: boolean;
+    content?: string;
   };
   requestId?: string;
   thinkingDurationMs?: number;
@@ -80,7 +85,7 @@ interface RawLine {
     id?: string;
     model?: string;
     usage?: RawUsage;
-    content?: string | Array<{ type?: string; text?: string; name?: string; id?: string; tool_use_id?: string; is_error?: boolean }>;
+    content?: string | Array<{ type?: string; text?: string; name?: string; id?: string; tool_use_id?: string; is_error?: boolean; input?: { skill?: unknown } }>;
     diagnostics?: RawDiagnostics;
   };
 }
@@ -130,7 +135,26 @@ export function emptyMeta(): SessionMeta {
     thinkingDrops: [],
     latency: emptyLatency(),
     timeline: [],
+    skills: emptySkills(),
   };
+}
+
+export function emptySkills(): SkillMeta {
+  return { invocations: [], listing: { events: 0, initialEvents: 0, chars: 0, maxChars: 0, maxSkillCount: 0, names: [] } };
+}
+
+// Skills bundled with Claude Code itself (no plugin prefix, not user-authored).
+const BUILTIN_SKILLS = new Set([
+  "claude-api", "code-review", "simplify", "init", "security-review", "loop", "schedule", "update-config",
+  "keybindings-help", "fewer-permission-prompts", "run", "plugin-authoring", "eval-builder", "computer-use",
+  "claude-in-chrome", "ship-local", "ship", "steward", "claude-approvals",
+]);
+
+/** Plugin owning a skill: the prefix of "plugin:skill", else "builtin" for bundled skills, else "user". */
+export function skillPlugin(skill: string): string {
+  const i = skill.indexOf(":");
+  if (i > 0) return skill.slice(0, i);
+  return BUILTIN_SKILLS.has(skill) ? "builtin" : "user";
 }
 
 function effortOf(v: unknown): string | null {
@@ -194,6 +218,10 @@ export async function parseFile(entry: ScanEntry): Promise<{ turns: TurnRecord[]
   const lat = entry.isSubagent ? meta.latency!.subagent : meta.latency!.main;
   const toolExecIntervals: Array<[number, number]> = [];
   const mcpToolSet = new Set<string>();
+  const skills = meta.skills!;
+  const skillNamesListed = new Set<string>();
+  const attachmentSkillSeen = new Set<string>();
+  const skillToolIds = new Set<string>();
   let lastPromptId: string | null = null;
   const originByPrompt = new Map<string, string>();
   const toolUseByMsg = new Map<string, number>();
@@ -250,6 +278,24 @@ export async function parseFile(entry: ScanEntry): Promise<{ turns: TurnRecord[]
       for (const tool of parsed.attachment.addedNames ?? []) {
         if (tool.startsWith("mcp__")) mcpToolSet.add(tool);
       }
+    }
+
+    // invoked_skills is a cumulative snapshot re-sent after compaction/resume: keep the first sighting per skill per file.
+    if (parsed.type === "attachment" && parsed.attachment?.type === "invoked_skills" && Array.isArray(parsed.attachment.skills)) {
+      for (const sk of parsed.attachment.skills) {
+        if (typeof sk?.name !== "string" || !sk.name || attachmentSkillSeen.has(sk.name)) continue;
+        attachmentSkillSeen.add(sk.name);
+        skills.invocations.push({ ts: parsed.timestamp ?? lastSeenTimestamp ?? "", skill: sk.name, plugin: skillPlugin(sk.name), promptId: lastPromptId, source: "attachment" });
+      }
+    }
+    if (parsed.type === "attachment" && parsed.attachment?.type === "skill_listing") {
+      const a = parsed.attachment, l = skills.listing;
+      const chars = typeof a.content === "string" ? a.content.length : 0;
+      l.events++; if (a.isInitial) l.initialEvents++;
+      l.chars += chars; l.maxChars = Math.max(l.maxChars, chars);
+      const names = Array.isArray(a.names) ? a.names.filter((n) => typeof n === "string") : [];
+      l.maxSkillCount = Math.max(l.maxSkillCount, typeof a.skillCount === "number" ? a.skillCount : names.length);
+      for (const n of names) skillNamesListed.add(n);
     }
 
     if (parsed.type === "attachment" && parsed.attachment?.type === "thinking_drop") {
@@ -387,7 +433,7 @@ export async function parseFile(entry: ScanEntry): Promise<{ turns: TurnRecord[]
     }
 
     if (parsed.type !== "assistant") continue;
-    const blocks = Array.isArray(parsed.message?.content) ? parsed.message!.content as Array<{ type?: string; text?: string; name?: string; id?: string }> : [];
+    const blocks = Array.isArray(parsed.message?.content) ? parsed.message!.content as Array<{ type?: string; text?: string; name?: string; id?: string; input?: { skill?: unknown } }> : [];
 
     const lineToolUses = blocks.filter((b) => b.type === "tool_use").length;
     const lineMsgId = parsed.message?.id;
@@ -409,6 +455,11 @@ export async function parseFile(entry: ScanEntry): Promise<{ turns: TurnRecord[]
         toolNameById.set(block.id, block.name);
         const ts = parsed.timestamp ? Date.parse(parsed.timestamp) : NaN;
         if (!Number.isNaN(ts)) toolTsById.set(block.id, ts);
+      }
+      if (block.name === "Skill" && typeof block.input?.skill === "string" && block.input.skill && !(block.id && skillToolIds.has(block.id))) {
+        if (block.id) skillToolIds.add(block.id);
+        const sk = block.input.skill.replace(/^\//, "");
+        skills.invocations.push({ ts: parsed.timestamp ?? lastSeenTimestamp ?? "", skill: sk, plugin: skillPlugin(sk), promptId: lastPromptId, source: "tool" });
       }
       if (block.name.startsWith("mcp__")) {
         meta.mcpToolCalls[block.name] = (meta.mcpToolCalls[block.name] ?? 0) + 1;
@@ -511,6 +562,7 @@ export async function parseFile(entry: ScanEntry): Promise<{ turns: TurnRecord[]
 
   for (const t of turns) if (t.messageId) t.toolUseCount = toolUseByMsg.get(t.messageId) ?? 0;
   meta.mcpTools = [...mcpToolSet];
+  skills.listing.names = [...skillNamesListed];
   for (const c of meta.compactEvents) {
     timeline.push({ ts: c.timestamp, kind: "compaction", trigger: c.trigger, preTokens: c.preTokens, postTokens: c.postTokens });
   }
