@@ -17,7 +17,7 @@ afterAll(() => rmSync(dir, { recursive: true, force: true }));
 
 describe("readLiveSessions", () => {
   test("reads entries, flags liveness, skips malformed/non-json files", () => {
-    const r = readLiveSessions(dir);
+    const r = readLiveSessions(dir, { now: 6000 }); // fixture timestamps are near epoch
     expect(r.map((e) => e.sessionId)).toEqual(["s-alive", "s-dead"]);
     expect(r[0]).toMatchObject({ alive: true, status: "busy", cwdKey: "-a-b-c", updatedAt: 5000 });
     expect(r[1]).toMatchObject({ alive: false, updatedAt: 0, startedAt: 500 });

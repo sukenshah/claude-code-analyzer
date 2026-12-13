@@ -157,6 +157,11 @@ chosen direction. Starts after Phase 3, or earlier if you want new pages built i
 | F.9 | Background: fire cap keeps oldest 500 (freezes `lastFire`), job cost `fire + session` would double-count — keep newest + exact count, pick one cost | done | Phase 2 review (risk) — fixed |
 | F.10 | history.jsonl and jobs timelines re-read in full per request — cache by mtime+size | done | Phase 2 review (perf) — fixed |
 | F.11 | Extract shared `promptCostsBySession` / `filterSessions` (4× / 3× copies), reuse `foldArtifact`; flag artifact prompt-cap truncation; cache.ts schema notes v10–v13 | done | Phase 2 review (cleanup) — fixed |
+| F.12 | DNS-rebinding Host check covered only `/api`; `/plans` pages read private files server-side | done | Phase 3 review (bug) — fixed: middleware matcher covers all routes, cross-site checks stay API-only |
+| F.13 | Churn keyed by path relative to a changing cwd → same file split under two keys; key by absolute path, relativise on output | done | Phase 3 review (risk) — fixed |
+| F.14 | Permission timeline built from subagent user lines too → main turns charged to subagent mode; main thread only | done | Phase 3 review (risk) — fixed |
+| F.15 | Compaction window stays open past the next user prompt (counts @-mentions as re-attached); subagent compactions costed with main turns | done | Phase 3 review (risk) — fixed |
+| F.16 | Live sessions: validate pid > 0, treat alive-but-stale entries as ended (pid reuse); encode sessionId in links; document stats-cache vs JSONL day timezone | done | Phase 3 review (risk/nit) — fixed |
 
 ---
 

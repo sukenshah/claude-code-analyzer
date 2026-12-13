@@ -92,6 +92,9 @@ export interface CompactEvent {
   preTokens: number;
   postTokens: number;
   durationMs: number;
+  // Thread the compaction happened in (v17): subagent files carry their own agentId.
+  isSubagent?: boolean;
+  agentId?: string | null;
   // Compaction quality (v15). idle: Claude Code noted "Compacted while idle" (user was away) vs mid-work.
   idle?: boolean;
   // Files re-attached with content after the boundary (attachment type `file`) and their size.

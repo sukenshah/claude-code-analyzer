@@ -189,6 +189,8 @@ export interface CompactionQualityGroup {
 
 export interface CompactionQuality {
   total: number;
+  // Subagent compactions with no agentId: cannot be costed against the right thread, so left out of rows and averages.
+  excludedSubagent: number;
   idle: CompactionQualityGroup;
   midWork: CompactionQualityGroup;
   all: CompactionQualityGroup;
@@ -215,11 +217,19 @@ function compactionGroup(rows: CompactionQualityRow[]): CompactionQualityGroup {
 /** Per-compaction quality: idle vs mid-work, files re-attached, and the cost of the next few turns / cache rebuild. */
 export function buildCompactionQuality(sessions: Iterable<SessionRecord>, topN = 10): CompactionQuality {
   const rows: CompactionQualityRow[] = [];
+  let excludedSubagent = 0;
   for (const s of sessions) {
     if (s.meta.compactEvents.length === 0) continue;
-    const main = s.turns.filter((t) => !t.isSubagent).sort((a, b) => a.timestamp.localeCompare(b.timestamp));
+    const sorted = [...s.turns].sort((a, b) => a.timestamp.localeCompare(b.timestamp));
+    const main = sorted.filter((t) => !t.isSubagent);
     for (const ev of s.meta.compactEvents) {
-      const post = main.filter((t) => t.timestamp > ev.timestamp).slice(0, POST_COMPACT_TURNS);
+      // Cost the turns of the thread that compacted: main, or that subagent's own turns.
+      let thread = main;
+      if (ev.isSubagent) {
+        if (!ev.agentId) { excludedSubagent++; continue; }
+        thread = sorted.filter((t) => t.isSubagent && t.agentId === ev.agentId);
+      }
+      const post = thread.filter((t) => t.timestamp > ev.timestamp).slice(0, POST_COMPACT_TURNS);
       const first = post[0];
       rows.push({
         sessionId: s.sessionId, projectName: s.projectName, timestamp: ev.timestamp, trigger: ev.trigger,
@@ -232,6 +242,7 @@ export function buildCompactionQuality(sessions: Iterable<SessionRecord>, topN =
   }
   return {
     total: rows.length,
+    excludedSubagent,
     idle: compactionGroup(rows.filter((r) => r.idle)),
     midWork: compactionGroup(rows.filter((r) => !r.idle)),
     all: compactionGroup(rows),

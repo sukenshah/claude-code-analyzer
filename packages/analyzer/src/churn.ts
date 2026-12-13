@@ -1,5 +1,5 @@
 import { readdirSync, statSync } from "fs";
-import { join } from "path";
+import { join, isAbsolute, resolve, normalize as pathNormalize } from "path";
 import { homedir } from "os";
 import type { FileChurnEntry, SessionRecord } from "./types.js";
 import { filterSessions, promptCostsBySession } from "./prompt-cost.js";
@@ -18,6 +18,12 @@ export function relPath(p: string, cwd: string | undefined | null): string {
   return p;
 }
 
+/** Absolute path: relative paths resolve against cwd (left as-is when cwd is unknown). */
+export function absPath(p: string, cwd: string | undefined | null): string {
+  if (isAbsolute(p)) return pathNormalize(p);
+  return cwd ? resolve(cwd, p) : p;
+}
+
 export function emptyChurn(path: string): FileChurnEntry {
   return { path, edits: 0, prompts: [], snapshots: 0, reverts: 0 };
 }
@@ -30,8 +36,9 @@ export function capChurn(list: FileChurnEntry[]): FileChurnEntry[] {
 export function mergeFileChurn(a: FileChurnEntry[] = [], b: FileChurnEntry[] = []): FileChurnEntry[] {
   const m = new Map<string, FileChurnEntry>();
   for (const e of [...a, ...b]) {
-    const hit = m.get(e.path);
-    if (!hit) { m.set(e.path, { ...e, prompts: [...e.prompts] }); continue; }
+    const key = pathNormalize(e.path);
+    const hit = m.get(key);
+    if (!hit) { m.set(key, { ...e, path: key, prompts: [...e.prompts] }); continue; }
     hit.edits += e.edits; hit.snapshots += e.snapshots; hit.reverts += e.reverts;
     for (const p of e.prompts) if (hit.prompts.length < MAX_CHURN_PROMPTS && !hit.prompts.includes(p)) hit.prompts.push(p);
   }

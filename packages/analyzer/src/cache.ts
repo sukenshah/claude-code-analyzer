@@ -26,7 +26,8 @@ const DB_PATH = join(DB_DIR, "cache.db");
 // v14: scheduledFireCount (exact, fires list keeps newest 500) and ArtifactMeta.promptsTruncated.
 // v15: compaction quality (CompactEvent idle/reattached*), permissionTimeline, commandPermissionEvents.
 // v16: fileChurn (per-file edits/snapshots/reverts) and apiRequests (api-request* aggregates) in session meta.
-const SCHEMA_VERSION = 16;
+// v17: fileChurn paths keyed by absolute path then relativised to the first cwd; CompactEvent isSubagent/agentId; compaction re-attach window closes at next user prompt; permissionTimeline main thread only.
+const SCHEMA_VERSION = 17;
 
 let db: Database.Database | null = null;
 

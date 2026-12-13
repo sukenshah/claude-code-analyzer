@@ -924,7 +924,7 @@ export function registerTools(server: McpServer): void {
           const s = Math.max(0, Math.floor((now0 - ms) / 1000));
           return s < 60 ? `${s}s ago` : s < 3600 ? `${Math.floor(s / 60)}m ago` : `${Math.floor(s / 3600)}h ago`;
         };
-        const running = live.filter((l) => l.state !== "ended").length;
+        const running = live.filter((l) => l.state !== "ended" && l.state !== "stale").length;
         const rows = live.map(({ entry, state, session: s }) => {
           const label = state === "ended" ? "ended/crashed" : state;
           const when = ago(Math.max(entry.updatedAt, s?.lastModifiedMs ?? 0, entry.startedAt));

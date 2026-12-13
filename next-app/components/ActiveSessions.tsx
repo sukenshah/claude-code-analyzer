@@ -34,13 +34,13 @@ export function ActiveSessions() {
       <h2>Live Sessions</h2>
       <div className="active-sessions">
         {sessions.map((s) => {
-          const ended = s.state === "ended";
+          const ended = s.state === "ended" || s.state === "stale";
           const isHot = s.state === "busy" || (s.state !== "idle" && !ended && s.secondsAgo < 120);
           return (
             <div key={s.sessionId} className="active-session-row" style={ended ? { opacity: 0.6 } : undefined}>
               <span className={`live-dot ${ended ? "" : isHot ? "live-dot-hot" : "live-dot-warm"}`} style={ended ? { background: "#888" } : undefined} />
               <div className="active-session-main">
-                <Link href={`/session/${s.sessionId}`} className="link active-session-title">
+                <Link href={`/session/${encodeURIComponent(s.sessionId)}`} className="link active-session-title">
                   {s.aiTitle ?? s.sessionId.slice(0, 12) + "…"}
                 </Link>
                 <div className="active-session-meta">
@@ -51,7 +51,7 @@ export function ActiveSessions() {
                     <span className="badge badge-branch">⎇ {s.gitBranch}</span>
                   )}
                   {s.state && s.state !== "active" && (
-                    <span className="badge">{ended ? "ended / crashed" : s.state}</span>
+                    <span className="badge">{s.state === "stale" ? "stale" : ended ? "ended / crashed" : s.state}</span>
                   )}
                   {s.entrypoint && (
                     <span className="badge">{s.entrypoint.replace("claude-", "")}</span>

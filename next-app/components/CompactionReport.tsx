@@ -183,7 +183,7 @@ export function CompactionReport() {
                   {data.quality.top.map((r) => (
                     <tr key={`${r.sessionId}-${r.timestamp}`}>
                       <td>{r.timestamp.slice(0, 16).replace("T", " ")}</td>
-                      <td><Link href={`/session/${r.sessionId}`}>{r.projectName}</Link></td>
+                      <td><Link href={`/session/${encodeURIComponent(r.sessionId)}`}>{r.projectName}</Link></td>
                       <td>{r.idle ? "idle" : "mid-work"}</td>
                       <td>{r.reattachedFiles} ({fmtTokens(r.reattachedTokens)}) + {r.reattachedRefs} refs</td>
                       <td>{fmtCost(r.postCost)}</td><td>{fmtCost(r.rebuildCost)}</td>

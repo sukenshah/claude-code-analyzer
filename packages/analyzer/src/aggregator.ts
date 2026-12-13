@@ -218,7 +218,7 @@ export function buildGlobalSummary(
   // Daily stats
   const dailyMap = new Map<string, DailyStats>();
   for (const turn of allTurns) {
-    const date = turn.timestamp.slice(0, 10);
+    const date = turn.timestamp.slice(0, 10); // UTC day; stats-cache days are local-time (see buildLongTermHistory)
     if (!dailyMap.has(date)) {
       dailyMap.set(date, { date, input_tokens: 0, output_tokens: 0, cache_creation_input_tokens: 0, cache_read_input_tokens: 0, cost: 0 });
     }

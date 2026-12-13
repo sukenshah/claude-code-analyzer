@@ -121,10 +121,10 @@ export async function getActiveSessions(thresholdMs = 10 * 60 * 1000, extraSessi
     .sort((a, b) => b.lastModifiedMs - a.lastModifiedMs);
 }
 
-export type LiveState = "busy" | "idle" | "ended";
+export type LiveState = "busy" | "idle" | "ended" | "stale";
 export interface LiveSessionView {
   entry: LiveSessionEntry;
-  state: LiveState; // dead pid => "ended" (exited or crashed; registry file left behind)
+  state: LiveState; // dead pid => "ended" (exited or crashed; registry file left behind); pid alive but no activity for 6h+ => "stale" (pid reuse, treated as ended)
   /** Matched JSONL session (cost so far etc.); undefined when the sessionId has no log yet. */
   session?: ActiveSessionRecord;
 }
@@ -135,13 +135,17 @@ export interface LiveSessionView {
  */
 export async function getLiveSessionView(endedWithinMs = 24 * 3600_000): Promise<LiveSessionView[]> {
   const now = Date.now();
-  const entries = readLiveSessions().filter((e) => e.alive || now - Math.max(e.updatedAt, e.startedAt) <= endedWithinMs);
+  const mtimes = new Map<string, number>();
+  for (const se of scanProjects()) {
+    try { const m = statSync(se.filePath).mtimeMs; if (m > (mtimes.get(se.sessionId) ?? 0)) mtimes.set(se.sessionId, m); } catch { /* skip */ }
+  }
+  const entries = readLiveSessions(undefined, { now, jsonlMtimeMs: (id) => mtimes.get(id) ?? null }).filter((e) => e.alive || now - Math.max(e.updatedAt, e.startedAt) <= endedWithinMs);
   if (entries.length === 0) return [];
   const sessions = await getActiveSessions(0, entries.map((e) => e.sessionId));
   const byId = new Map(sessions.map((s) => [s.sessionId, s]));
   return entries.map((entry) => ({
     entry,
-    state: !entry.alive ? "ended" : entry.status === "busy" ? "busy" : "idle",
+    state: entry.state === "stale" ? "stale" : !entry.alive ? "ended" : entry.status === "busy" ? "busy" : "idle",
     session: byId.get(entry.sessionId),
   }));
 }

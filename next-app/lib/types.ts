@@ -282,7 +282,7 @@ export interface ActiveSession {
   gitBranch: string | null;
   entrypoint: string | null;
   /** "busy" | "idle" | "ended" from the session registry; "active" from the mtime fallback. */
-  state?: "busy" | "idle" | "ended" | "active";
+  state?: "busy" | "idle" | "ended" | "stale" | "active";
   pid?: number;
   source?: "registry" | "mtime";
 }

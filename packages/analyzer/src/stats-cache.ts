@@ -97,7 +97,10 @@ export interface LongTermHistory {
   jsonlOnlyDays: number;
 }
 
-/** Merge stats-cache days with JSONL-derived days (union by date; both -> JSONL tokens/cost win, stats kept alongside). */
+/**
+ * Timezone caveat: stats-cache dates are Claude Code local-time days, JSONL days are UTC (`timestamp.slice(0,10)` in aggregator),
+ * so near-midnight activity can land on adjacent dates in the two sources. Not reconciled; matched by date string only.
+ * Merge stats-cache days with JSONL-derived days (union by date; both -> JSONL tokens/cost win, stats kept alongside). */
 export function buildLongTermHistory(stats: StatsCache | null, jsonl: JsonlDay[]): LongTermHistory {
   const byDate = new Map<string, LongTermDay>();
   for (const s of stats?.days ?? []) {

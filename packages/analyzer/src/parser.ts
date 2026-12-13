@@ -5,7 +5,7 @@ import { calculateCost, estimateCacheMissCost } from "./cost.js";
 import { addReportedCost } from "./reconcile.js";
 import { CHARS_PER_TOKEN } from "./claude-md.js";
 import { recordTaskStatus, recordScheduledFire, recordCronCarry } from "./background.js";
-import { EDIT_TOOLS, MAX_CHURN_PROMPTS, MAX_EDIT_HISTORY, relPath, emptyChurn, capChurn } from "./churn.js";
+import { EDIT_TOOLS, MAX_CHURN_PROMPTS, MAX_EDIT_HISTORY, relPath, absPath, emptyChurn, capChurn } from "./churn.js";
 import { emptyApiRequests, bump, modelDiffers } from "./api-requests.js";
 import type { FileChurnEntry, PermissionModeChange, CronTaskMeta, BackgroundTaskMeta, ScheduledFireMeta, ArtifactMeta, TurnRecord, ScanEntry, SessionMeta, LatencyMeta, LatencyPart, CompactEvent, ReportedCost, TimelineEvent, SkillInvocation, SkillMeta, InstructionLoad } from "./types.js";
 
@@ -35,6 +35,7 @@ interface RawLine {
   customTitle?: string;
   agentName?: string;
   isMeta?: boolean;
+  isCompactSummary?: boolean;
   entrypoint?: string;
   gitBranch?: string;
   permissionMode?: string;
@@ -354,6 +355,8 @@ export async function parseFile(entry: ScanEntry): Promise<{ turns: TurnRecord[]
   };
   let lastPromptId: string | null = null;
   let curCwd: string | undefined;
+  // First cwd seen: churn paths are keyed absolute while parsing and relativised against this on emit.
+  let firstCwd: string | undefined;
   const originByPrompt = new Map<string, string>();
   const toolUseByMsg = new Map<string, number>();
   // cost-state is cumulative within one process; keep the latest record per startTime.
@@ -392,13 +395,13 @@ export async function parseFile(entry: ScanEntry): Promise<{ turns: TurnRecord[]
       continue;
     }
 
-    if (typeof parsed.cwd === "string" && parsed.cwd) curCwd = parsed.cwd;
+    if (typeof parsed.cwd === "string" && parsed.cwd) { curCwd = parsed.cwd; firstCwd ??= curCwd; }
     if (parsed.type === "file-history-snapshot") {
       const tfb = (parsed as unknown as { snapshot?: { trackedFileBackups?: Record<string, { backupFileName?: unknown; version?: unknown }> } }).snapshot?.trackedFileBackups;
       if (tfb && typeof tfb === "object") {
         for (const [p, b] of Object.entries(tfb)) {
           if (!b || typeof b.backupFileName !== "string" || typeof b.version !== "number") continue;
-          const key = relPath(p, curCwd);
+          const key = absPath(p, curCwd);
           let set = snapVersions.get(key);
           if (!set) { if (snapVersions.size >= 5000) continue; set = new Set(); snapVersions.set(key, set); }
           set.add(b.version);
@@ -489,7 +492,7 @@ export async function parseFile(entry: ScanEntry): Promise<{ turns: TurnRecord[]
       const pmSource = parsed.type === "permission-mode" ? "permission-mode" : parsed.type === "user" ? "user"
         : parsed.type === "attachment" && parsed.attachment?.type === "auto_mode" ? "auto_mode" : null;
       const pmMode = pmSource === "auto_mode" ? "auto" : pmSource ? parsed.permissionMode : undefined;
-      if (pmSource && typeof pmMode === "string" && pmMode && tl.length < MAX_PERMISSION_TIMELINE && tl[tl.length - 1]?.mode !== pmMode) {
+      if (!entry.isSubagent && pmSource && typeof pmMode === "string" && pmMode && tl.length < MAX_PERMISSION_TIMELINE && tl[tl.length - 1]?.mode !== pmMode) {
         tl.push({ ts: parsed.timestamp ?? lastSeenTimestamp ?? "", mode: pmMode, source: pmSource });
       }
       if (parsed.type === "attachment" && parsed.attachment?.type === "command_permissions") meta.commandPermissionEvents!++;
@@ -610,13 +613,17 @@ export async function parseFile(entry: ScanEntry): Promise<{ turns: TurnRecord[]
         preTokens: parsed.compactMetadata.preTokens ?? 0,
         postTokens: parsed.compactMetadata.postTokens ?? 0,
         durationMs: parsed.compactMetadata.durationMs ?? 0,
+        isSubagent: !!entry.isSubagent, agentId: entry.agentId ?? null,
         idle: false, reattachedFiles: 0, reattachedChars: 0, reattachedTokens: 0, reattachedRefs: 0,
       };
       meta.compactEvents.push(ev);
       openCompact = ev;
     } else if (openCompact) {
-      // Post-compaction window: until the first assistant line, collect re-attached files and the idle notice.
-      if (parsed.type === "assistant") openCompact = null;
+      // Post-compaction window: until the first assistant line or user prompt, collect re-attached files and the idle notice.
+      // Window ends at the first assistant line or the user's next real prompt (later @-mention attachments are not re-attachments).
+      const wc = parsed.message?.content;
+      const userPrompt = parsed.type === "user" && !parsed.isMeta && !parsed.isCompactSummary && !(Array.isArray(wc) && wc.some((b) => b.type === "tool_result"));
+      if (parsed.type === "assistant" || userPrompt) openCompact = null;
       else if (parsed.type === "attachment" && parsed.attachment?.type === "file") {
         const c = parsed.attachment.content;
         const text = typeof c === "object" && c ? c.file?.content ?? c.content : undefined;
@@ -791,7 +798,7 @@ export async function parseFile(entry: ScanEntry): Promise<{ turns: TurnRecord[]
           else if (block.name === "MultiEdit" && Array.isArray(inp.edits)) {
             for (const e of inp.edits as Array<{ old_string?: unknown; new_string?: unknown }>) pairs.push([hash(e?.old_string), hash(e?.new_string)]);
           } else if (block.name === "Write") write = hash(inp.content);
-          if (pendingEdits.size < 2000) pendingEdits.set(block.id, { path: relPath(rawPath, curCwd), pairs, write, promptId: lastPromptId });
+          if (pendingEdits.size < 2000) pendingEdits.set(block.id, { path: absPath(rawPath, curCwd), pairs, write, promptId: lastPromptId });
         }
       }
       if (block.name.startsWith("mcp__")) {
@@ -901,7 +908,7 @@ export async function parseFile(entry: ScanEntry): Promise<{ turns: TurnRecord[]
 
   for (const t of turns) if (t.messageId) t.toolUseCount = toolUseByMsg.get(t.messageId) ?? 0;
   for (const [p, vs] of snapVersions) { if (churn.has(p) || churn.size < 5000) churnOf(p).snapshots = vs.size; }
-  meta.fileChurn = capChurn([...churn.values()]);
+  meta.fileChurn = capChurn([...churn.values()].map((e) => ({ ...e, path: relPath(e.path, firstCwd) })));
   meta.mcpTools = [...mcpToolSet];
   for (const e of artifactEntries) e.title = e.title ?? artifactTitles.get(e.slug);
   meta.artifacts = mergeArtifactLists(artifactEntries);
