@@ -154,6 +154,26 @@ export interface SessionMeta {
   permissionDenials: Record<string, number>;
   // Claude Code's self-reported cost; null when the log has no cost-state records (older versions).
   reportedCost?: ReportedCost | null;
+  // Thinking-block drops (prefix changes) joined to the API turn that paid for the cache rebuild.
+  thinkingDrops?: ThinkingDropEvent[];
+}
+
+export interface ThinkingDropEvent {
+  timestamp: string;
+  model: string;
+  querySource: string | null;
+  reason: string | null;
+  reasonCounts: Record<string, number>;
+  blocksDropped: number;
+  turnsDropped: number;
+  blocksSent: number;
+  changeKinds: string[];
+  turnUuid: string | null;
+  cacheWriteTokens: number;
+  cacheReadTokens: number;
+  cacheWriteCost: number;
+  estWasteCost: number;
+  cacheMissReason: string | null;
 }
 
 export interface ScanEntry {

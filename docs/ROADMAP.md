@@ -20,7 +20,7 @@ text, or memory content.
 |-----|---------|--------|-------------|
 | 1.1 | Cost reconciliation vs Claude Code's own figures | done | JSONL `cost-state` |
 | 1.2 | Memory explorer | done | `projects/<key>/memory/*.md`, `MEMORY.md` |
-| 1.3 | Thinking-drop & cache-break forensics | todo | JSONL `attachment/thinking_drop` |
+| 1.3 | Thinking-drop & cache-break forensics | done | JSONL `attachment/thinking_drop` |
 | 1.4 | Subagent analytics | todo | `projects/<key>/<session>/subagents/*.json` |
 | 1.5 | Latency breakdown | todo | assistant `thinkingDurationMs`, `toolInputStreamMs`; `cost-state` durations |
 
@@ -68,6 +68,13 @@ Show Claude Code's self-reported session cost next to our computed cost; flag dr
 - `thinking_drop`: `newlyDropped.reason` (e.g. `prefix_mismatch`), `blockCount`,
   `clientChange.kinds` (`systemPromptChanged`, `messagesHistoryChanged`), model, querySource.
 - Join with existing cache-miss waste on the Efficiency page: what client change caused the break.
+- Log:
+  - 2026-12-13: shipped (Sonnet subagent, verified in main thread). Drops joined to the paying turn via
+    top-level `requestId` (26/26 on real data). `SessionMeta.thinkingDrops`, cache schema v5,
+    `EfficiencyInsights.thinkingDrops`, MCP section in `get_efficiency_insights`, Efficiency page card.
+  - 2026-12-13: real data — 26 drops in 2 sessions, 373 thinking blocks dropped, 2.79M cache-write tokens
+    rebuilt, est. waste $16.15. `messagesHistoryChanged` drives 25 of 26 ($15.76). Waste estimate treats the
+    whole rebuild turn's cache write as avoidable, so it is an upper bound.
 
 ### 1.4 Subagent analytics
 - Per agent: `agentType`, `description`, `model` requested vs `pickedEffortModel`,

@@ -218,3 +218,66 @@ describe("parseFile new meta", () => {
   });
 });
 
+
+describe("parseFile thinking drops", () => {
+  const drop = (requestId: string | undefined, kinds: unknown, extra: Record<string, unknown> = {}) => ({
+    type: "attachment", uuid: "d-" + requestId, timestamp: "2025-01-01T00:01:00.000Z",
+    attachment: {
+      type: "thinking_drop", requestId, model: "claude-opus-5-5", querySource: "repl_main_thread",
+      thinkingBlocksSent: 17, thinkingTurnsSent: 17,
+      newlyDropped: { blockCount: 17, turnCount: 15, reason: "prefix_mismatch", reasonCounts: { prefix_mismatch: 17 } },
+      clientChange: { kinds, firstChangedMessageIndex: 0 },
+      ...extra,
+    },
+  });
+  const rebuild = (uuid: string, requestId: string) => ({
+    ...asst(uuid, "m-" + uuid, [{ type: "text", text: "x" }], usage({ cache_creation_input_tokens: 400_000, cache_read_input_tokens: 5 }),
+      { model: "claude-opus-5-5", diagnostics: { cache_miss_reason: { type: "tools_changed" } } }),
+    requestId,
+  });
+
+  test("joins drop to the rebuilding turn when the drop comes before it", async () => {
+    const { turns, meta } = await parse([drop("req_1", "messagesHistoryChanged,systemPromptChanged"), rebuild("a", "req_1")]);
+    const d = meta.thinkingDrops![0]!;
+    expect(meta.thinkingDrops).toHaveLength(1);
+    expect(d.changeKinds).toEqual(["messagesHistoryChanged", "systemPromptChanged"]);
+    expect(d.blocksDropped).toBe(17);
+    expect(d.turnsDropped).toBe(15);
+    expect(d.blocksSent).toBe(17);
+    expect(d.reason).toBe("prefix_mismatch");
+    expect(d.turnUuid).toBe(turns[0]!.uuid);
+    expect(d.cacheWriteTokens).toBe(400_000);
+    expect(d.cacheReadTokens).toBe(5);
+    expect(d.cacheWriteCost).toBeCloseTo(turns[0]!.cost.cacheWriteCost);
+    expect(d.estWasteCost).toBeGreaterThan(0);
+    expect(d.cacheMissReason).toBe("tools_changed");
+  });
+
+  test("joins when the drop comes after the turn, via the deduped message.id turn; kinds none -> []", async () => {
+    const second = { ...rebuild("bb", "req_2"), message: { ...rebuild("bb", "req_2").message, id: "m-a" } };
+    const { turns, meta } = await parse([rebuild("a", "req_other"), second, drop("req_2", "none")]);
+    expect(turns).toHaveLength(1);
+    const d = meta.thinkingDrops![0]!;
+    expect(d.changeKinds).toEqual([]);
+    expect(d.turnUuid).toBe("a");
+    expect(d.cacheWriteTokens).toBe(400_000);
+  });
+
+  test("unjoined drop keeps zeros and nulls; array kinds tolerated", async () => {
+    const { meta } = await parse([drop("req_missing", ["toolsChanged"]), drop(undefined, undefined, { newlyDropped: undefined })]);
+    expect(meta.thinkingDrops).toHaveLength(2);
+    const [a, b] = meta.thinkingDrops!;
+    expect(a!.changeKinds).toEqual(["toolsChanged"]);
+    expect(a!.turnUuid).toBeNull();
+    expect(a!.cacheWriteTokens).toBe(0);
+    expect(a!.estWasteCost).toBe(0);
+    expect(a!.cacheMissReason).toBeNull();
+    expect(b!.blocksDropped).toBe(0);
+    expect(b!.changeKinds).toEqual([]);
+  });
+
+  test("emptyMeta default is empty list", async () => {
+    const { meta } = await parse([asst("a", "m1", [{ type: "text", text: "hi" }])]);
+    expect(meta.thinkingDrops).toEqual([]);
+  });
+});

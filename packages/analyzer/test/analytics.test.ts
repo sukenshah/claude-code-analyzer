@@ -1,7 +1,7 @@
 import { test, describe, expect } from "vitest";
 import { buildEfficiencyInsights } from "../src/analytics.js";
 import { calculateCost } from "../src/cost.js";
-import type { TurnRecord, SessionRecord, SessionMeta } from "../src/types.js";
+import type { TurnRecord, SessionRecord, SessionMeta, ThinkingDropEvent } from "../src/types.js";
 
 function meta(overrides: Partial<SessionMeta> = {}): SessionMeta {
   return {
@@ -233,3 +233,36 @@ describe("new efficiency sections", () => {
   });
 });
 
+
+describe("buildEfficiencyInsights thinkingDrops", () => {
+  const drop = (o: Partial<ThinkingDropEvent> = {}): ThinkingDropEvent => ({
+    timestamp: "2024-01-01T10:00:00.000Z", model: "claude-opus-5-5", querySource: null, reason: "prefix_mismatch",
+    reasonCounts: {}, blocksDropped: 2, turnsDropped: 2, blocksSent: 2, changeKinds: [], turnUuid: "u",
+    cacheWriteTokens: 1000, cacheReadTokens: 0, cacheWriteCost: 0, estWasteCost: 1, cacheMissReason: null, ...o,
+  });
+
+  test("empty when no drops", () => {
+    const ins = buildEfficiencyInsights([turn()], [session([turn()])]);
+    expect(ins.thinkingDrops).toMatchObject({ events: 0, sessionsAffected: 0, estWasteCost: 0, byChangeKind: [], topSessions: [] });
+  });
+
+  test("aggregates totals, counts multi-kind events under each kind, buckets no kinds as none", () => {
+    const s1 = session([turn({ sessionId: "s1" })], meta({ thinkingDrops: [
+      drop({ changeKinds: ["a", "b"], estWasteCost: 3, cacheWriteTokens: 100, blocksDropped: 5 }),
+      drop({ changeKinds: [], estWasteCost: 1, cacheWriteTokens: 50 }),
+    ] }));
+    const s2 = session([turn({ sessionId: "s2" })], meta({ thinkingDrops: [
+      drop({ changeKinds: ["b"], estWasteCost: 10, cacheWriteTokens: 200, model: "claude-sonnet-4-6" }),
+    ] }));
+    const ins = buildEfficiencyInsights([...s1.turns, ...s2.turns], [s1, s2]);
+    const td = ins.thinkingDrops;
+    expect(td.events).toBe(3);
+    expect(td.sessionsAffected).toBe(2);
+    expect(td.blocksDropped).toBe(9);
+    expect(td.cacheWriteTokens).toBe(350);
+    expect(td.estWasteCost).toBe(14);
+    expect(td.byChangeKind.map((k) => [k.kind, k.events, k.estWasteCost])).toEqual([["b", 2, 13], ["a", 1, 3], ["none", 1, 1]]);
+    expect(td.byModel.map((m) => [m.model, m.events])).toEqual([["claude-sonnet-4-6", 1], ["claude-opus-5-5", 2]]);
+    expect(td.topSessions.map((s) => [s.sessionId, s.events, s.estWasteCost])).toEqual([["s2", 1, 10], ["s1", 2, 4]]);
+  });
+});

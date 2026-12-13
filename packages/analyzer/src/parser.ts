@@ -1,6 +1,6 @@
 import { createReadStream } from "fs";
 import { createInterface } from "readline";
-import { calculateCost } from "./cost.js";
+import { calculateCost, estimateCacheMissCost } from "./cost.js";
 import { addReportedCost } from "./reconcile.js";
 import type { TurnRecord, ScanEntry, SessionMeta, CompactEvent, ReportedCost } from "./types.js";
 
@@ -50,7 +50,15 @@ interface RawLine {
     addedNames?: string[];
     exitCode?: number;
     durationMs?: number;
+    requestId?: string;
+    model?: string;
+    querySource?: string;
+    thinkingBlocksSent?: number;
+    thinkingTurnsSent?: number;
+    newlyDropped?: { blockCount?: number; turnCount?: number; reason?: string; reasonCounts?: Record<string, number> };
+    clientChange?: { kinds?: string | string[] };
   };
+  requestId?: string;
   startTime?: number;
   totalCostUSD?: number;
   totalAPIDuration?: number;
@@ -80,6 +88,7 @@ export function emptyMeta(): SessionMeta {
     queuedSystemMessages: 0, queueAbsorbedMidTurn: 0, permissionDecisions: {}, bashTimeouts: 0, bashLargeOutputs: 0,
     apiErrorCount: 0, turnDurationsMs: [], toolCalls: {}, toolErrors: {}, permissionDenials: {},
     reportedCost: null,
+    thinkingDrops: [],
   };
 }
 
@@ -127,6 +136,9 @@ export async function parseFile(entry: ScanEntry): Promise<{ turns: TurnRecord[]
   const seenUuids = new Set<string>();
   // One API response spans several JSONL lines sharing message.id; keep one turn per id.
   const turnByMessageId = new Map<string, TurnRecord>();
+  // API requestId -> deduped turn, used to join thinking_drop events to the response that paid for the rebuild.
+  const turnByRequestId = new Map<string, TurnRecord>();
+  const dropRequestIds: Array<string | null> = [];
   const toolNameById = new Map<string, string>();
   const meta = emptyMeta();
   const mcpToolSet = new Set<string>();
@@ -171,6 +183,27 @@ export async function parseFile(entry: ScanEntry): Promise<{ turns: TurnRecord[]
       for (const tool of parsed.attachment.addedNames ?? []) {
         if (tool.startsWith("mcp__")) mcpToolSet.add(tool);
       }
+    }
+
+    if (parsed.type === "attachment" && parsed.attachment?.type === "thinking_drop") {
+      const a = parsed.attachment;
+      const rawKinds = a.clientChange?.kinds;
+      const kindList = Array.isArray(rawKinds) ? rawKinds : typeof rawKinds === "string" ? rawKinds.split(",") : [];
+      const changeKinds = kindList.map((k) => String(k).trim()).filter((k) => k && k !== "none");
+      const nd = a.newlyDropped;
+      meta.thinkingDrops!.push({
+        timestamp: parsed.timestamp ?? lastSeenTimestamp ?? "",
+        model: a.model ?? "unknown",
+        querySource: a.querySource ?? null,
+        reason: nd?.reason ?? null,
+        reasonCounts: nd?.reasonCounts ?? {},
+        blocksDropped: nd?.blockCount ?? 0,
+        turnsDropped: nd?.turnCount ?? 0,
+        blocksSent: a.thinkingBlocksSent ?? 0,
+        changeKinds,
+        turnUuid: null, cacheWriteTokens: 0, cacheReadTokens: 0, cacheWriteCost: 0, estWasteCost: 0, cacheMissReason: null,
+      });
+      dropRequestIds.push(a.requestId ?? null);
     }
 
     // Latest timestamp of any record so far: cost-state lines carry none, so this dates the flush.
@@ -317,6 +350,7 @@ export async function parseFile(entry: ScanEntry): Promise<{ turns: TurnRecord[]
       prior.ephemeral1hTokens = ephemeral1hTokens;
       prior.thinkingTokens = thinkingTokens;
       if (!prior.effort) prior.effort = effortOf(parsed.effort);
+      if (parsed.requestId && !turnByRequestId.has(parsed.requestId)) turnByRequestId.set(parsed.requestId, prior);
       continue;
     }
 
@@ -352,7 +386,20 @@ export async function parseFile(entry: ScanEntry): Promise<{ turns: TurnRecord[]
     };
     turns.push(turn);
     if (messageId) turnByMessageId.set(messageId, turn);
+    if (parsed.requestId && !turnByRequestId.has(parsed.requestId)) turnByRequestId.set(parsed.requestId, turn);
   }
+
+  meta.thinkingDrops!.forEach((d, i) => {
+    const rid = dropRequestIds[i];
+    const turn = rid ? turnByRequestId.get(rid) : undefined;
+    if (!turn) return;
+    d.turnUuid = turn.uuid;
+    d.cacheWriteTokens = turn.usage.cache_creation_input_tokens;
+    d.cacheReadTokens = turn.usage.cache_read_input_tokens;
+    d.cacheWriteCost = turn.cost.cacheWriteCost;
+    d.cacheMissReason = turn.cacheMissReason;
+    d.estWasteCost = estimateCacheMissCost(d.cacheWriteTokens, turn.model);
+  });
 
   for (const t of turns) if (t.messageId) t.toolUseCount = toolUseByMsg.get(t.messageId) ?? 0;
   meta.mcpTools = [...mcpToolSet];

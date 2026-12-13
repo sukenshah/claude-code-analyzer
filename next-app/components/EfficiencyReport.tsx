@@ -33,6 +33,16 @@ interface EfficiencyData {
     turnsAffected: number;
     byReason: Array<{ reason: string; tokens: number; estCost: number }>;
   };
+  thinkingDrops?: {
+    events: number;
+    sessionsAffected: number;
+    blocksDropped: number;
+    cacheWriteTokens: number;
+    estWasteCost: number;
+    byChangeKind: Array<{ kind: string; events: number; cacheWriteTokens: number; estWasteCost: number }>;
+    byModel: Array<{ model: string; events: number; estWasteCost: number }>;
+    topSessions: Array<{ sessionId: string; projectName: string; events: number; estWasteCost: number }>;
+  };
   ephemeral: { total5mTokens: number; total1hTokens: number; pct5m: number };
   hooks: {
     totalInvocations: number;
@@ -391,6 +401,68 @@ export function EfficiencyReport() {
           </table>
         )}
       </section>
+
+      {/* Thinking drops & cache rebuilds */}
+      {data.thinkingDrops && data.thinkingDrops.events > 0 && (
+        <section className="card">
+          <h2>Thinking Drops &amp; Cache Rebuilds</h2>
+          <p className="section-desc">
+            When Claude Code&apos;s request prefix changes (history edited, system prompt or tools changed),
+            earlier thinking blocks are dropped and the cached prompt must be rebuilt at the cache-write price.
+          </p>
+          <div className="stat-grid">
+            <div className="stat-card">
+              <span className="stat-value">{data.thinkingDrops.events}</span>
+              <span className="stat-label">Drop events</span>
+              <span className="stat-sub">{data.thinkingDrops.sessionsAffected} sessions · {data.thinkingDrops.blocksDropped} blocks dropped</span>
+            </div>
+            <div className="stat-card">
+              <span className="stat-value">{fmtTokens(data.thinkingDrops.cacheWriteTokens)}</span>
+              <span className="stat-label">Rebuilt tokens</span>
+              <span className="stat-sub">cache-write tokens on the affected requests</span>
+            </div>
+            <div className="stat-card">
+              <span className="stat-value">{fmtCost(data.thinkingDrops.estWasteCost)}</span>
+              <span className="stat-label">Est. waste</span>
+              <span className="stat-sub">cache-write vs cache-read rate</span>
+            </div>
+          </div>
+          <table className="table">
+            <thead>
+              <tr><th>Change kind</th><th>Events</th><th>Rebuilt tokens</th><th>Est. waste</th></tr>
+            </thead>
+            <tbody>
+              {data.thinkingDrops.byChangeKind.map((k) => (
+                <tr key={k.kind}>
+                  <td>{prettify(k.kind)}</td>
+                  <td>{k.events}</td>
+                  <td>{fmtTokens(k.cacheWriteTokens)}</td>
+                  <td>{fmtCost(k.estWasteCost)}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+          <table className="table">
+            <thead>
+              <tr><th>Top sessions</th><th>Project</th><th>Events</th><th>Est. waste</th></tr>
+            </thead>
+            <tbody>
+              {data.thinkingDrops.topSessions.map((s) => (
+                <tr key={s.sessionId}>
+                  <td>
+                    <Link href={`/session/${encodeURIComponent(s.sessionId)}`} className="project-link">
+                      {s.sessionId.slice(0, 8)}
+                    </Link>
+                  </td>
+                  <td>{s.projectName}</td>
+                  <td>{s.events}</td>
+                  <td>{fmtCost(s.estWasteCost)}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </section>
+      )}
 
       {/* Subagent vs main */}
       <section className="card">

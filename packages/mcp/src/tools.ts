@@ -947,6 +947,7 @@ export function registerTools(server: McpServer): void {
       const cm = ins.cacheMiss;
       const sub = ins.subagentShare;
       const hooks = ins.hooks;
+      const drops = ins.thinkingDrops;
 
       const fmtSec = (s: number) => s >= 60 ? `${(s / 60).toFixed(1)}m` : `${s.toFixed(0)}s`;
 
@@ -1064,6 +1065,19 @@ export function registerTools(server: McpServer): void {
         ...(cm.byReason.length === 0
           ? ["  (no cache-miss diagnostics recorded)"]
           : cm.byReason.map((r) => `    ${r.reason.replace(/_/g, " ").padEnd(22)} ${fmtTokens(r.tokens).padStart(8)}  ${formatCost(r.estCost)}`)),
+        ``,
+        `── Thinking drops & cache rebuilds ───────────────────`,
+        ...(drops.events === 0
+          ? ["  (no thinking drops recorded)"]
+          : [
+              `  Events:           ${drops.events}  (${drops.sessionsAffected} sessions, ${drops.blocksDropped} thinking blocks dropped)`,
+              `  Rebuild tokens:   ${fmtTokens(drops.cacheWriteTokens)}  (cache-write on the affected requests)`,
+              `  Est. $ wasted:    ${formatCost(drops.estWasteCost)}  (cache-write vs cache-read rate)`,
+              `  By change kind:`,
+              ...drops.byChangeKind.map((k) => `    ${k.kind.padEnd(26)} ${String(k.events).padStart(4)}  ${fmtTokens(k.cacheWriteTokens).padStart(8)}  ${formatCost(k.estWasteCost)}`),
+              `  Top sessions:`,
+              ...drops.topSessions.slice(0, 5).map((s) => `    ${s.sessionId.slice(0, 8)}  ${s.projectName.slice(0, 24).padEnd(24)} ${String(s.events).padStart(4)}  ${formatCost(s.estWasteCost)}`),
+            ]),
         ``,
         `── Subagent Cost Share ───────────────────────────────`,
         `  Main thread:      ${formatCost(sub.mainCost)}  (${fmtTokens(sub.mainTokens)} tokens)`,

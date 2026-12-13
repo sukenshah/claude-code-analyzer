@@ -63,7 +63,7 @@ To use from another project, add to their `.mcp.json`:
 - `get_compaction_stats` — compaction frequency, tokens lost, triggers, compacted-vs-not cost
 - `get_context_limit_stats` — context-limit hits, CLAUDE.md token cost per session, top offending sessions
 - `get_active_sessions` — currently-running sessions (modified within threshold)
-- `get_efficiency_insights` — cache-miss waste, subagent cost share, model switching, turn cadence, temporal usage, ephemeral TTL split, hook overhead, queued messages
+- `get_efficiency_insights` — cache-miss waste, thinking drops & cache rebuilds, subagent cost share, model switching, turn cadence, temporal usage, ephemeral TTL split, hook overhead, queued messages
 - `get_productivity_roi` — $/commit, $/file, $/100 lines, lines/$, $/active-minute, tool reliability, spend by goal category
 - `get_cost_reconciliation` — computed cost vs Claude Code's self-reported cost (cost-state), per model and per session drift
 - `get_memory_overview` — auto-memory per project: counts by type, token size, index tokens per session, dead links / unindexed memories
@@ -86,7 +86,7 @@ JSONL files read from `~/.claude/projects/`. Cache stored at `~/.claude-analyzer
 - **CLAUDE.md overhead**: estimated token cost that project CLAUDE.md files add to every session's context, computed from char count via `CHARS_PER_TOKEN` (3.5).
 - **Compaction**: automatic context-window compression triggered when context fills; each `CompactEvent` records trigger, tokens before/after, and duration. Treated as context-management friction.
 - **Context-limit hit**: a session event where the context window maxed out ("you've hit your limit"); counted per session as a difficulty/overhead signal.
-- **Efficiency insights**: the turn-derived analytics bundle (cache-miss waste, subagent cost share, model switching, turn cadence, temporal usage, ephemeral TTL split, hook overhead, queued messages) computed by `buildEfficiencyInsights` and surfaced on the `/efficiency` page.
+- **Efficiency insights**: the turn-derived analytics bundle (cache-miss waste, thinking drops, subagent cost share, model switching, turn cadence, temporal usage, ephemeral TTL split, hook overhead, queued messages) computed by `buildEfficiencyInsights` and surfaced on the `/efficiency` page.
 - **Ephemeral cache TTL**: the time-to-live bucket (5-minute vs 1-hour) a cache-creation token was written under. Priced separately: 5-minute writes at 1.25x input, 1-hour writes at 2x input.
 - **Entrypoint**: how a session was started (e.g. CLI command, a specific skill), extracted into session metadata for classification.
 - **Hook overhead**: total count, failure count, and wall-clock time added by lifecycle hooks, aggregated from `hook_success` / `hook_non_blocking_error` / `async_hook_response` attachment records plus `system/stop_hook_summary` records for Stop hooks (count and errors only, no duration).
@@ -116,6 +116,7 @@ JSONL files read from `~/.claude/projects/`. Cache stored at `~/.claude-analyzer
 - **Turn cadence**: the wall-clock gap between consecutive main turns within a session (median / p90), with gaps over 30 minutes excluded as session breaks rather than latency.
 - **Turn**: one API response (assistant message) within a session, de-duplicated by `message.id` — Claude Code writes one JSONL line per content block, each repeating the same usage. The atomic record carrying model, token usage, cost, thinking tokens, and subagent attribution. Not the same as a user prompt.
 - **Turn duration**: wall-clock time Claude worked on one user prompt, from `system/turn_duration` records (median / p90 / total); measured, unlike Turn cadence which is inferred from gaps.
+- **Thinking drop**: a `thinking_drop` attachment logged when Claude Code's request prefix changes (history edited, system prompt or tools changed) and earlier thinking blocks are discarded; the next API response must rebuild the cached prompt at the cache-write rate. Joined by `requestId` to that response, with estimated waste = cache-write minus cache-read rate on the rebuilt tokens, grouped by `clientChange.kinds`.
 - **Thinking share**: fraction of output tokens spent on thinking (`usage.output_tokens_details.thinking_tokens`), with estimated cost at each turn's output rate.
 - **Tool reliability**: per-tool call count and error rate from `tool_result.is_error` in the logs, plus permission denials by kind (`toolDenialKind`).
 - **API error**: a synthetic assistant message reporting a failed request (connection drop, rate limit, server error); counted per session, never a Turn.

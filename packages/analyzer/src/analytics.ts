@@ -69,6 +69,17 @@ export interface EffortRow {
   costShare: number;
 }
 
+export interface ThinkingDropSummary {
+  events: number;
+  sessionsAffected: number;
+  blocksDropped: number;
+  cacheWriteTokens: number;
+  estWasteCost: number;
+  byChangeKind: Array<{ kind: string; events: number; cacheWriteTokens: number; estWasteCost: number }>;
+  byModel: Array<{ model: string; events: number; estWasteCost: number }>;
+  topSessions: Array<{ sessionId: string; projectName: string; events: number; estWasteCost: number }>;
+}
+
 export interface EfficiencyInsights {
   context: {
     medianTokens: number;
@@ -123,6 +134,8 @@ export interface EfficiencyInsights {
     turnsAffected: number;
     byReason: CacheMissReasonRow[];
   };
+  // Thinking-block drops caused by request-prefix changes, and the cache rebuilds they forced.
+  thinkingDrops: ThinkingDropSummary;
   // Ephemeral cache-creation split by TTL bucket.
   ephemeral: {
     total5mTokens: number;
@@ -262,6 +275,41 @@ export function buildEfficiencyInsights(
   const byReason: CacheMissReasonRow[] = [...reasonTokens.entries()]
     .map(([reason, tokens]) => ({ reason, tokens, estCost: reasonCost.get(reason) ?? 0 }))
     .sort((a, b) => b.tokens - a.tokens);
+
+  // ── Thinking drops ───────────────────────────────────────────────────────────
+  const thinkingDrops: ThinkingDropSummary = {
+    events: 0, sessionsAffected: 0, blocksDropped: 0, cacheWriteTokens: 0, estWasteCost: 0,
+    byChangeKind: [], byModel: [], topSessions: [],
+  };
+  {
+    const kindAgg = new Map<string, { events: number; cacheWriteTokens: number; estWasteCost: number }>();
+    const modelAgg = new Map<string, { events: number; estWasteCost: number }>();
+    const sessAgg = new Map<string, { projectName: string; events: number; estWasteCost: number }>();
+    for (const s of sessions) {
+      for (const d of s.meta.thinkingDrops ?? []) {
+        thinkingDrops.events++;
+        thinkingDrops.blocksDropped += d.blocksDropped;
+        thinkingDrops.cacheWriteTokens += d.cacheWriteTokens;
+        thinkingDrops.estWasteCost += d.estWasteCost;
+        for (const kind of d.changeKinds.length ? d.changeKinds : ["none"]) {
+          const k = kindAgg.get(kind) ?? { events: 0, cacheWriteTokens: 0, estWasteCost: 0 };
+          k.events++; k.cacheWriteTokens += d.cacheWriteTokens; k.estWasteCost += d.estWasteCost;
+          kindAgg.set(kind, k);
+        }
+        const m = modelAgg.get(d.model) ?? { events: 0, estWasteCost: 0 };
+        m.events++; m.estWasteCost += d.estWasteCost;
+        modelAgg.set(d.model, m);
+        const sa = sessAgg.get(s.sessionId) ?? { projectName: s.projectName, events: 0, estWasteCost: 0 };
+        sa.events++; sa.estWasteCost += d.estWasteCost;
+        sessAgg.set(s.sessionId, sa);
+      }
+    }
+    thinkingDrops.sessionsAffected = sessAgg.size;
+    thinkingDrops.byChangeKind = [...kindAgg.entries()].map(([kind, v]) => ({ kind, ...v })).sort((a, b) => b.estWasteCost - a.estWasteCost);
+    thinkingDrops.byModel = [...modelAgg.entries()].map(([model, v]) => ({ model, ...v })).sort((a, b) => b.estWasteCost - a.estWasteCost);
+    thinkingDrops.topSessions = [...sessAgg.entries()].map(([sessionId, v]) => ({ sessionId, ...v }))
+      .sort((a, b) => b.estWasteCost - a.estWasteCost).slice(0, 10);
+  }
 
   // ── Ephemeral TTL split ──────────────────────────────────────────────────────
   let total5mTokens = 0, total1hTokens = 0;
@@ -449,6 +497,7 @@ export function buildEfficiencyInsights(
       subagentTokens,
     },
     cacheMiss: { totalMissTokens, estWastedCost, turnsAffected, byReason },
+    thinkingDrops,
     ephemeral: {
       total5mTokens,
       total1hTokens,

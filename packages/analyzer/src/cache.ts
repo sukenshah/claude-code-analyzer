@@ -10,10 +10,11 @@ const DB_DIR = join(homedir(), ".claude-analyzer");
 const DB_PATH = join(DB_DIR, "cache.db");
 
 // Bump when parsing or pricing changes so stale cached rows are dropped and files re-parsed.
+// v5: thinkingDrops (thinking_drop attachments joined to cache-rebuild turns) in session meta.
 // v4: reportedCost (cost-state) in session meta.
 // v3: promptId/origin/toolUseCount/effort turn fields, queue/permission/bash meta.
 // v2: message.id dedup, new pricing table, new turn/meta fields.
-const SCHEMA_VERSION = 4;
+const SCHEMA_VERSION = 5;
 
 let db: Database.Database | null = null;
 
@@ -249,6 +250,7 @@ export function loadCachedMeta(filePath: string): SessionMeta {
     parsed.toolErrors = parsed.toolErrors ?? {};
     parsed.permissionDenials = parsed.permissionDenials ?? {};
     parsed.reportedCost = parsed.reportedCost ?? null;
+    parsed.thinkingDrops = parsed.thinkingDrops ?? [];
     return parsed;
   } catch { return emptyMeta(); }
 }

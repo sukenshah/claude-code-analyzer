@@ -40,6 +40,7 @@ export function mergeMeta(a: SessionMeta, b: SessionMeta): SessionMeta {
     toolErrors: mergeToolCallCounts(a.toolErrors ?? {}, b.toolErrors ?? {}),
     permissionDenials: mergeToolCallCounts(a.permissionDenials ?? {}, b.permissionDenials ?? {}),
     reportedCost: addReportedCost(a.reportedCost ?? null, b.reportedCost ?? null),
+    thinkingDrops: [...(a.thinkingDrops ?? []), ...(b.thinkingDrops ?? [])].sort((x, y) => x.timestamp.localeCompare(y.timestamp)),
   };
 }
 

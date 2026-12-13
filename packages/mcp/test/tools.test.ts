@@ -663,3 +663,26 @@ describe("get_memory_overview", () => {
   });
 });
 
+
+describe("get_efficiency_insights thinking drops section", () => {
+  test("renders thinking drops & cache rebuilds", async () => {
+    const server = new MockServer();
+    registerTools(server as unknown as McpServer);
+    const session = makeSession({
+      turns: [makeTurn({})],
+      meta: {
+        ...EMPTY_META,
+        thinkingDrops: [{
+          timestamp: "2025-01-01T00:00:00.000Z", model: "claude-opus-5-5", querySource: null, reason: "prefix_mismatch",
+          reasonCounts: {}, blocksDropped: 17, turnsDropped: 17, blocksSent: 17, changeKinds: ["systemPromptChanged"],
+          turnUuid: "u", cacheWriteTokens: 400_000, cacheReadTokens: 0, cacheWriteCost: 2, estWasteCost: 1.8, cacheMissReason: null,
+        }],
+      },
+    });
+    setCachedResult(makeResult({ sessions: new Map([[session.sessionId, session]]), allTurns: session.turns }));
+    const text = await server.text("get_efficiency_insights", {});
+    expect(text).toMatch(/Thinking drops & cache rebuilds/);
+    expect(text).toMatch(/Events:\s+1/);
+    expect(text).toMatch(/systemPromptChanged/);
+  });
+});
