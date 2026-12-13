@@ -49,7 +49,7 @@ export function ProjectSelect() {
 export function PageHeader({ title, subtitle, actions, range = true, projectFilter = true, refresh = true }: PageHeaderProps) {
   return (
     <header className={s.header}>
-      <div>
+      <div className={s.lead}>
         <h1 className={s.title}>{title}</h1>
         {subtitle && <p className={s.subtitle}>{subtitle}</p>}
       </div>

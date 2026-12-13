@@ -51,7 +51,7 @@ export function SpendReport() {
 
   return (
     <>
-      <PageHeader title="Spend" subtitle="Where the money goes: models, prompts, cache economics, reconciliation, skills. Model, trend, project, reconciliation and artifact cards cover all time." />
+      <PageHeader title="Spend" subtitle="Models, prompts, cache economics, reconciliation and skills. Some cards cover all time." />
       <Tabs tabs={TABS} aria-label="Spend sections" />
 
       {tab === "overview" && (

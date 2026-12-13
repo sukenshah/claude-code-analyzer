@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { Card, Badge } from "@/components/ui";
 import s from "./SessionTimeline.module.css";
+import { formatPromptText } from "@/lib/formatPromptText";
 import type { TimelineEvent, TimelineEventKind } from "@/lib/types";
 
 const COLLAPSED_COUNT = 12;
@@ -36,7 +37,7 @@ function detail(ev: TimelineEvent): string {
     case "segment":
       return "Claude Code process started or resumed";
     case "prompt":
-      return ev.text || "(no text)";
+      return formatPromptText(ev.text) || "(no text)";
     default:
       return ev.text ?? "";
   }

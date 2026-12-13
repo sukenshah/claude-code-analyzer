@@ -5,6 +5,7 @@ import Link from "next/link";
 import { PageHeader, Card, Grid, Stack, Badge, EmptyState, Skeleton, type BadgeTone } from "@/components/ui";
 import { useFilters } from "@/hooks/useFilters";
 import { useRefreshKey } from "@/hooks/useRefresh";
+import { formatPromptText, isReformatted } from "@/lib/formatPromptText";
 import s from "@/components/history/HistoryView.module.css";
 
 interface Hit {
@@ -138,8 +139,12 @@ export default function HistoryPage() {
                         <span className={s.time}>{new Date(h.ts).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" })}</span>
                         <span className={s.proj} title={h.project}>{h.projectName}</span>
                         <span className={s.text}>
-                          <Highlighted text={h.text.length > CLIP ? h.text.slice(0, CLIP) : h.text} ranges={h.matchRanges.filter(([, e]) => e <= CLIP)} />
-                          {h.text.length > CLIP && "…"}
+                          {isReformatted(h.text) ? formatPromptText(h.text) : (
+                            <>
+                              <Highlighted text={h.text.length > CLIP ? h.text.slice(0, CLIP) : h.text} ranges={h.matchRanges.filter(([, e]) => e <= CLIP)} />
+                              {h.text.length > CLIP && "…"}
+                            </>
+                          )}
                         </span>
                         <span><Badge tone={o.tone} mono={o.label !== "human"}>{o.label}</Badge></span>
                         {h.promptCost !== undefined ? <span className={s.cost}>{fmtCost(h.promptCost)}</span> : <span className={s.noCost}>-</span>}
@@ -165,7 +170,7 @@ export default function HistoryPage() {
                 {top.map((h, i) => (
                   <li key={`${h.ts}-${i}`} className={s.topItem}>
                     <span className={s.topCost}>{fmtCost(h.promptCost ?? 0)}</span>
-                    <span className={s.topText}>{h.sessionId ? <Link href={`/session/${encodeURIComponent(h.sessionId)}`}>{h.text}</Link> : h.text}</span>
+                    <span className={s.topText}>{h.sessionId ? <Link href={`/session/${encodeURIComponent(h.sessionId)}`}>{formatPromptText(h.text)}</Link> : formatPromptText(h.text)}</span>
                   </li>
                 ))}
               </ol>

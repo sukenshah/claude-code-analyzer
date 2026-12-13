@@ -20,7 +20,7 @@ export function ActivityHeatmap({ data, error }: SliceProps<Efficiency["hourWeek
   return (
     <Card
       title="Activity by hour and weekday"
-      subtitle="Darker = more. All times UTC."
+      subtitle="Stronger colour = more. All times UTC."
       meta={<Segmented size="small" aria-label="Heatmap metric" options={OPTIONS} value={metric} onChange={setMetric} />}
     >
       <Loadable data={data} error={error} lines={6}>

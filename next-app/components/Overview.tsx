@@ -250,7 +250,7 @@ export function Overview() {
       </KpiRow>
 
       <Grid>
-        <Card span={8} title="Spend by hour × weekday" meta={<span>darker = more $ · UTC</span>}>
+        <Card span={8} title="Spend by hour × weekday" meta={<span>stronger colour = more $ · UTC</span>}>
           {eff.data?.hourWeekday ? (
             eff.data.hourWeekday.flat().some((c) => c.cost > 0) ? (
               <Heatmap
