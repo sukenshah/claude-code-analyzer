@@ -23,7 +23,8 @@ const DB_PATH = join(DB_DIR, "cache.db");
 // v12: artifacts (publish/edit tracking, prompt ids) in session meta.
 // v13: backgroundTasks, scheduledFires, cronTasks in session meta.
 // v14: scheduledFireCount (exact, fires list keeps newest 500) and ArtifactMeta.promptsTruncated.
-const SCHEMA_VERSION = 14;
+// v15: compaction quality (CompactEvent idle/reattached*), permissionTimeline, commandPermissionEvents.
+const SCHEMA_VERSION = 15;
 
 let db: Database.Database | null = null;
 
@@ -268,6 +269,8 @@ export function loadCachedMeta(filePath: string): SessionMeta {
     parsed.scheduledFires = parsed.scheduledFires ?? [];
     parsed.scheduledFireCount = parsed.scheduledFireCount ?? parsed.scheduledFires.length;
     parsed.cronTasks = parsed.cronTasks ?? [];
+    parsed.permissionTimeline = parsed.permissionTimeline ?? [];
+    parsed.commandPermissionEvents = parsed.commandPermissionEvents ?? 0;
     // Pre-v7 meta had a flat latency object; drop it rather than misattribute it.
     parsed.latency = parsed.latency?.main && parsed.latency?.subagent ? parsed.latency : emptyLatency();
     return parsed;

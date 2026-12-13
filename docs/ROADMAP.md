@@ -119,12 +119,12 @@ Show Claude Code's self-reported session cost next to our computed cost; flag dr
 
 | #   | Feature | Status | Data source |
 |-----|---------|--------|-------------|
-| 3.1 | Compaction quality (idle compaction, re-attached files) | todo | `system/informational`, `attachment/compact_file_reference` |
-| 3.2 | Code churn / edit thrash | todo | `file-history-snapshot/delta`, `~/.claude/file-history/` |
-| 3.3 | API request shape & routing | todo | `api-request`, `api-request-shape`, `api-request-route` |
-| 3.4 | Live sessions from session registry | todo | `~/.claude/sessions/<pid>.json` |
-| 3.5 | Long-term history from stats cache | todo | `~/.claude/stats-cache.json` |
-| 3.6 | Permission-mode timeline | todo | `permission-mode`, `attachment/auto_mode`, `command_permissions` |
+| 3.1 | Compaction quality (idle compaction, re-attached files) | done | `system/informational`, `attachment/compact_file_reference` |
+| 3.2 | Code churn / edit thrash | in progress | `file-history-snapshot/delta`, `~/.claude/file-history/` |
+| 3.3 | API request shape & routing | in progress | `api-request`, `api-request-shape`, `api-request-route` |
+| 3.4 | Live sessions from session registry | done | `~/.claude/sessions/<pid>.json` |
+| 3.5 | Long-term history from stats cache | done | `~/.claude/stats-cache.json` |
+| 3.6 | Permission-mode timeline | done | `permission-mode`, `attachment/auto_mode`, `command_permissions` |
 
 ---
 
@@ -181,3 +181,15 @@ chosen direction. Starts after Phase 3, or earlier if you want new pages built i
 
 ### Log — 2.6 Background tasks & scheduling
 - 2026-12-13: Shipped. `SessionMeta.backgroundTasks` (task_status: local_bash→shell, local_agent→agent), `scheduledFires` (scheduled_task_fire), `cronTasks` (session_cron_carry — only source of cron definitions); schema 13. `~/.claude/jobs/<id>` is daemon session state, not cron. `buildBackgroundAnalytics`, MCP `get_background_tasks`, efficiency card + session rows. Real data: 26 tasks (18 agent, 8 shell), 38 fires; task_notification prompts $113, scheduled prompts $74. Gaps: shell tasks never log a terminal status (no success/duration); fires carry no promptId so per-job cost ≈0 — could join fire → next scheduled-origin prompt by time.
+
+### Log — 3.1 Compaction quality
+- 2026-12-13: Shipped. `CompactEvent` gains `idle`, `reattachedFiles/Chars/Tokens/Refs` (window = boundary → first assistant line; `file` attachments carry size, `compact_file_reference` path only; idle from "Compacted while idle" `system/informational` notice); schema 15. `buildCompactionQuality` (idle vs mid-work, next-3-turn and rebuild cost). Real data: 58 compactions, 43 idle; mid-work costlier to recover ($0.91 vs $0.59 next 3 turns).
+
+### Log — 3.4 Live sessions from session registry
+- 2026-12-13: Shipped. `readLiveSessions` over `~/.claude/sessions/<pid>.json` (status busy/idle, pid liveness via signal 0; `.key` files ignored). `get_active_sessions` and /api/active-sessions prefer registry, fall back to mtime. 3 entries, all alive and matched.
+
+### Log — 3.5 Long-term history from stats cache
+- 2026-12-13: Shipped. `readStatsCache` + `buildLongTermHistory` (union by day, source stats-cache/jsonl/both), MCP `get_long_term_history`, dashboard card. Stats cache adds 34 pre-JSONL days (2026-06-04..08-13); tokens only (input+output), no cost.
+
+### Log — 3.6 Permission-mode timeline
+- 2026-12-13: Shipped. `permissionTimeline` from `permission-mode` records (no timestamp → last seen) + `auto_mode` attachments; `command_permissions` counted only (no mode). `buildPermissionModeStats`, efficiency card, session row, MCP sections. Real data is 100% `auto` — transitions only exercised by unit tests.

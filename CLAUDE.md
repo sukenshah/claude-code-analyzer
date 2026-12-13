@@ -18,7 +18,7 @@ Local app to inspect Claude Code JSONL session logs for token usage and cost per
 
 ```
 packages/analyzer/   Core JSONL parser + SQLite cache (~/.claude-analyzer/cache.db)
-packages/mcp/        MCP server (19 tools, stdio transport)
+packages/mcp/        MCP server (21 tools, stdio transport)
 next-app/            Next.js app — API routes + React UI (localhost:3737)
 ```
 
@@ -62,7 +62,7 @@ To use from another project, add to their `.mcp.json`:
 - `get_session_quality` — success rate, friction, distributions, feature adoption, friction notes (reads facet/session-meta files)
 - `get_compaction_stats` — compaction frequency, tokens lost, triggers, compacted-vs-not cost
 - `get_context_limit_stats` — context-limit hits, CLAUDE.md token cost per session, top offending sessions
-- `get_active_sessions` — currently-running sessions (modified within threshold)
+- `get_active_sessions` — currently-running sessions from the session registry (pid liveness, busy/idle, ended/crashed), falling back to JSONL mtime within threshold
 - `get_efficiency_insights` — cache-miss waste, thinking drops & cache rebuilds, latency breakdown, subagent cost share, model switching, turn cadence, temporal usage, ephemeral TTL split, hook overhead, queued messages
 - `get_productivity_roi` — $/commit, $/file, $/100 lines, lines/$, $/active-minute, tool reliability, spend by goal category
 - `get_subagent_analytics` — subagent cost by type, requested vs actual model, mismatches, no-finished-flag agents, top agents (reads agent `.meta.json`)
@@ -72,6 +72,7 @@ To use from another project, add to their `.mcp.json`:
 - `get_artifact_analytics` — artifact tracking: published pages/docs per session, versions, cost of the prompts that produced them
 - `get_memory_overview` — auto-memory per project: counts by type, token size, index tokens per session, dead links / unindexed memories
 - `get_background_tasks` — background shell/agent tasks (status, success rate, duration), scheduled fires, ~/.claude/jobs, cost of task-notification/scheduled prompts
+- `get_long_term_history` — daily/monthly token history from the stats cache merged with JSONL days, each marked by source
 - `refresh_cache` — re-scan JSONL files
 
 
@@ -91,6 +92,7 @@ JSONL files read from `~/.claude/projects/`. Cache stored at `~/.claude-analyzer
 - **Cache-miss waste**: dollars lost when tokens that should have hit the prompt cache were re-billed at the cache-write rate instead of the cache-read rate; sourced from per-turn `message.diagnostics.cache_miss_reason` and grouped by invalidation reason (e.g. `tools_changed`).
 - **Cost reconciliation**: comparison of the analyzer's token-priced cost with Claude Code's own `cost-state` figure. `cost-state` is cumulative per process (`startTime`) and resets on resume, so a session's reported cost sums the last record of each segment. Each segment keeps a coverage window `[startTime, coveredThrough]` (process start to the latest record before its last flush); turns inside no window — a still-running process, or one that crashed before flushing — are the "unreported tail", not drift. Computed per session by `reconcileSession` (used by `buildCostReconciliation` and the session API).
 - **CLAUDE.md overhead**: token cost that instruction files add to every session's context. Two figures: the *estimate* (project CLAUDE.md files read from disk, char count via `CHARS_PER_TOKEN` (3.5)) and the *actual* (what Claude Code logged as loaded, see Instruction load). Actual is preferred; the disk estimate is the fallback when no loads were logged, and the per-project delta between them is reported by `buildInstructionLoadAnalytics`.
+- **Compaction quality**: per-`CompactEvent` health signals (schema v15): `idle` (Claude Code's "Compacted while idle" notice, i.e. user away before cache expiry) vs mid-work; files re-attached after the boundary, `reattachedFiles`/`reattachedTokens` from `file` attachments (size via `CHARS_PER_TOKEN`) and `reattachedRefs` from path-only `compact_file_reference` attachments (no size recorded); collected until the first assistant line after the boundary. `buildCompactionQuality` adds post-compaction cost (first 3 main turns) and rebuild cost (cache-write cost of the first).
 - **Compaction**: automatic context-window compression triggered when context fills; each `CompactEvent` records trigger, tokens before/after, and duration. Treated as context-management friction.
 - **Context-limit hit**: a session event where the context window maxed out ("you've hit your limit"); counted per session as a difficulty/overhead signal.
 - **Efficiency insights**: the turn-derived analytics bundle (cache-miss waste, thinking drops, latency breakdown, subagent cost share, model switching, turn cadence, temporal usage, ephemeral TTL split, hook overhead, queued messages) computed by `buildEfficiencyInsights` and surfaced on the `/efficiency` page.
@@ -107,6 +109,7 @@ JSONL files read from `~/.claude/projects/`. Cache stored at `~/.claude-analyzer
 - **Interruption**: a user interrupting Claude mid-session, counted from session-meta as an interaction-friction signal.
 - **Model breakdown**: cost/token share per model plus a cross-model cost simulator ("what if this ran on Sonnet instead").
 - **Outcome**: a session's goal achievement, one of `fully_achieved` / `mostly_achieved` / `partially_achieved` / `not_achieved` / `unclear_from_transcript`; `fully`+`mostly` count as ACHIEVED for success rate.
+- **Permission-mode timeline**: `SessionMeta.permissionTimeline` (`{ts, mode, source}`, consecutive duplicates dropped, max 200) built from `permission-mode` records, per-user-line `permissionMode` and `auto_mode` attachments; `command_permissions` attachments are only counted (`commandPermissionEvents`, no mode). `buildPermissionModeStats` attributes each turn's cost to the mode active at its timestamp (active time = gaps up to 30 min), surfaced in `EfficiencyInsights.permissionModes`.
 - **Permission mode**: the permission-handling mode active during a session (e.g. allow/prompt/deny), captured in session metadata.
 - **Queued message**: a `queue-operation` enqueue record whose content is user-typed — the user queued a message while Claude was still working; an impatience/parallel-intent signal. Enqueues carrying `<task-notification>` or `<agent-message>` content are counted separately as system messages; `absorbed_mid_turn` removals are reported as mid-turn steering.
 - **Prompt**: one unit of work identified by `promptId` — everything Claude did (API turns, tool calls, subagent turns) in response to one incoming message. Basis for cost per prompt.
@@ -117,6 +120,7 @@ JSONL files read from `~/.claude/projects/`. Cache stored at `~/.claude-analyzer
 - **Bash health**: Bash calls that timed out or produced output too large to keep inline.
 - **Project**: a top-level grouping = one Claude Code workspace/directory; aggregates its sessions and tracks cost, CLAUDE.md files, and context-limit hits. Project key derived from the `~/.claude/projects/` directory name.
 - **Scheduled fire**: one firing of a scheduled/cron task, from a `system/scheduled_task_fire` record (`SessionMeta.scheduledFires`); the prompt it starts has origin `scheduled`. Jobs themselves are listed from `~/.claude/jobs/<id>/state.json` (`CLAUDE_JOBS_DIR` overrides) by `readScheduledJobs`.
+- **Session registry**: Claude Code's `~/.claude/sessions/<pid>.json` files (pid, sessionId, startedAt/updatedAt, status `busy`/`idle`, kind, entrypoint, version, cwd). A file whose pid is dead (`process.kill(pid, 0)`) is an ended or crashed session. Read by `readLiveSessions` (override dir with `CLAUDE_SESSIONS_DIR`) and joined to JSONL by sessionId for cost so far.
 - **Session**: one conversation context within a project; aggregates turns and session-level metrics (compaction events, limit hits, subagent presence).
 - **ROI (return on investment)**: spend reframed as value delivered — cost per commit, per file modified, per 100 lines changed, lines per dollar, and cost per active minute; computed by joining session-meta activity counts with parsed cost.
 - **Session quality**: the composite of success rate, friction, interruptions, outcome/helpfulness distributions, and feature adoption derived from facet + session-meta files.
@@ -125,6 +129,7 @@ JSONL files read from `~/.claude/projects/`. Cache stored at `~/.claude-analyzer
 - **Artifact tracking**: `SessionMeta.artifacts` (merged by slug, or URL when only the short id was seen), built by `buildArtifactAnalytics` and shown on `/efficiency` plus a per-session list. Sources: `mcp__claude-artifacts__*` tool_use calls (`publish_version`/`publish_files` = publish, `edit_version` = edit, `create_from_type` = create; each successful call is one version, slug/url read from the tool_result since create_from_type's input `slug` is the type), `Artifact` tool opens, and `frame-link` records carrying a `frameUrl`; titles also from `artifact-comment-monitor`. Cost = turn costs (incl. subagents) of the distinct prompts that touched the artifact; overlaps across artifacts, `totalCost` is de-duplicated.
 - **Skill analytics**: skill/plugin ROI from `SessionMeta.skills`, built by `buildSkillAnalytics` and shown on `/efficiency`. Invocations come from `Skill` tool calls (`source: tool`) and `invoked_skills` attachments (`source: attachment`, a cumulative snapshot re-sent after compaction, so counted once per session+skill and only when no tool call exists, e.g. slash commands). Plugin is the prefix of `plugin:skill`, else `builtin`/`user`. Skill cost = turn costs (incl. subagents) of the distinct prompts (`promptId`) that invoked it; overlaps across skills. The `skill_listing` attachment is the available-skills list in context: overhead = largest listing chars / `CHARS_PER_TOKEN` per session, priced as cache-write once + cache-read per later turn; listed-never-invoked comes from its `names`.
 - **Spend trend**: daily burn rate with week-over-week change and projected monthly spend.
+- **Stats cache**: Claude Code's `~/.claude/stats-cache.json` (`dailyActivity` message/session/tool-call counts, `dailyModelTokens` tokens per model per day, no cost). Can cover days older than retained JSONL logs; read by `readStatsCache` (override with `CLAUDE_STATS_CACHE_FILE`) and merged with JSONL days by `buildLongTermHistory`, each day marked `stats-cache`, `jsonl` or `both`.
 - **Subagent analytics**: per-subagent stats joining each `agent-<id>.meta.json` (agentType, description, requested `model`, `pickedEffortModel`, `requestShape`, `finished`) with that agent's turns. *Model mismatch*: a concrete requested model (alias like `sonnet` or full id) not contained in any model the agent actually used (`inherit`/absent never mismatch). *No finished flag*: meta lacks `finished: true` — unknown (older version or never finished), not "failed".
 - **Subagent**: a task-agent spawned within a session (`isSubagent` / `agentId` on turns); its turns roll up to the parent session.
 - **Subagent cost share**: the fraction of a session's (or the global) spend and tokens attributable to subagent turns vs the main thread.

@@ -47,6 +47,7 @@ export interface SessionMeta {
   entrypoint: string | null;
   gitBranch: string | null;
   permissionMode: string | null;
+  permissionTimeline?: PermissionModeChange[];
   version: string | null;
   mcpTools: string[];
   mcpToolCalls: Record<string, number>;
@@ -96,7 +97,14 @@ export interface CompactEvent {
   preTokens: number;
   postTokens: number;
   durationMs: number;
+  idle?: boolean;
+  reattachedFiles?: number;
+  reattachedChars?: number;
+  reattachedTokens?: number;
+  reattachedRefs?: number;
 }
+
+export interface PermissionModeChange { ts: string; mode: string; source: string }
 
 export interface SessionSummary {
   sessionId: string;
@@ -270,6 +278,34 @@ export interface ActiveSession {
   secondsAgo: number;
   gitBranch: string | null;
   entrypoint: string | null;
+  /** "busy" | "idle" | "ended" from the session registry; "active" from the mtime fallback. */
+  state?: "busy" | "idle" | "ended" | "active";
+  pid?: number;
+  source?: "registry" | "mtime";
+}
+
+export interface LongTermDay {
+  date: string;
+  source: "stats-cache" | "jsonl" | "both";
+  tokens: number;
+  statsTokens?: number;
+  jsonlTokens?: number;
+  cost?: number;
+  messageCount?: number;
+  sessionCount?: number;
+  toolCallCount?: number;
+}
+
+export interface LongTermHistory {
+  available: boolean;
+  lastComputedDate: string;
+  firstDate: string;
+  lastDate: string;
+  days: LongTermDay[];
+  months: Array<{ month: string; tokens: number; cost: number; days: number; statsOnlyDays: number }>;
+  statsOnlyDays: number;
+  bothDays: number;
+  jsonlOnlyDays: number;
 }
 
 export interface DailyStats {

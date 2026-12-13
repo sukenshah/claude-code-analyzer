@@ -110,7 +110,138 @@ export interface LatencySummary {
   topSessions: Array<{ sessionId: string; projectName: string; thinkingMs: number; toolExecWallMs: number; subagentToolExecMs: number; turnWallMs: number }>;
 }
 
+export interface PermissionModeRow {
+  mode: string;
+  turns: number;
+  cost: number;
+  costShare: number;
+  // Sessions that spent at least one turn in this mode.
+  sessions: number;
+  // Wall-clock active time: gaps between consecutive turns (<= 30 min) credited to the later turn's mode.
+  activeMs: number;
+}
+
+export interface PermissionModeStats {
+  rows: PermissionModeRow[];
+  // Sessions whose timeline has more than one distinct mode, and total mode changes (entries beyond the first).
+  sessionsWithChanges: number;
+  totalChanges: number;
+  commandPermissionEvents: number;
+}
+
+/** Spend by permission mode: each turn goes to the mode active at its timestamp (session's first mode before any record). */
+export function buildPermissionModeStats(sessions: Iterable<SessionRecord>): PermissionModeStats {
+  const byMode = new Map<string, PermissionModeRow & { sessionSet: Set<string> }>();
+  let sessionsWithChanges = 0, totalChanges = 0, commandPermissionEvents = 0;
+  for (const s of sessions) {
+    const tl = [...(s.meta.permissionTimeline ?? [])].sort((a, b) => a.ts.localeCompare(b.ts));
+    commandPermissionEvents += s.meta.commandPermissionEvents ?? 0;
+    if (tl.length > 1) { sessionsWithChanges++; totalChanges += tl.length - 1; }
+    const fallback = tl[0]?.mode ?? s.meta.permissionMode ?? "unknown";
+    const turns = [...s.turns].sort((a, b) => a.timestamp.localeCompare(b.timestamp));
+    let idx = -1, prevMs: number | null = null;
+    for (const t of turns) {
+      while (idx + 1 < tl.length && tl[idx + 1]!.ts <= t.timestamp) idx++;
+      const mode = idx >= 0 ? tl[idx]!.mode : fallback;
+      const row = byMode.get(mode) ?? { mode, turns: 0, cost: 0, costShare: 0, sessions: 0, activeMs: 0, sessionSet: new Set<string>() };
+      byMode.set(mode, row);
+      row.turns++; row.cost += t.cost.totalCost; row.sessionSet.add(s.sessionId);
+      const ms = Date.parse(t.timestamp);
+      if (!Number.isNaN(ms)) {
+        if (prevMs !== null && ms - prevMs > 0 && ms - prevMs <= CADENCE_CAP_SEC * 1000) row.activeMs += ms - prevMs;
+        prevMs = ms;
+      }
+    }
+  }
+  const total = [...byMode.values()].reduce((a, r) => a + r.cost, 0);
+  const rows = [...byMode.values()].map(({ sessionSet, ...r }) => ({ ...r, sessions: sessionSet.size, costShare: total > 0 ? r.cost / total : 0 }))
+    .sort((a, b) => b.cost - a.cost);
+  return { rows, sessionsWithChanges, totalChanges, commandPermissionEvents };
+}
+
+export interface CompactionQualityRow {
+  sessionId: string;
+  projectName: string;
+  timestamp: string;
+  trigger: string;
+  idle: boolean;
+  tokensLost: number;
+  reattachedFiles: number;
+  reattachedTokens: number;
+  reattachedRefs: number;
+  // Main-thread turns after the compaction (up to POST_COMPACT_TURNS) and what they cost.
+  postTurns: number;
+  postCost: number;
+  // First post-compaction turn: cache-write tokens / cost = the context rebuild.
+  rebuildWriteTokens: number;
+  rebuildCost: number;
+}
+
+export interface CompactionQualityGroup {
+  count: number;
+  avgTokensLost: number;
+  avgReattachedFiles: number;
+  avgReattachedTokens: number;
+  avgRefs: number;
+  avgPostCost: number;
+  avgRebuildCost: number;
+}
+
+export interface CompactionQuality {
+  total: number;
+  idle: CompactionQualityGroup;
+  midWork: CompactionQualityGroup;
+  all: CompactionQualityGroup;
+  // Costliest post-compaction windows, most expensive first.
+  top: CompactionQualityRow[];
+}
+
+export const POST_COMPACT_TURNS = 3;
+
+function compactionGroup(rows: CompactionQualityRow[]): CompactionQualityGroup {
+  const n = rows.length || 1;
+  const avg = (f: (r: CompactionQualityRow) => number) => rows.length ? rows.reduce((a, r) => a + f(r), 0) / n : 0;
+  return {
+    count: rows.length,
+    avgTokensLost: Math.round(avg((r) => r.tokensLost)),
+    avgReattachedFiles: avg((r) => r.reattachedFiles),
+    avgReattachedTokens: Math.round(avg((r) => r.reattachedTokens)),
+    avgRefs: avg((r) => r.reattachedRefs),
+    avgPostCost: avg((r) => r.postCost),
+    avgRebuildCost: avg((r) => r.rebuildCost),
+  };
+}
+
+/** Per-compaction quality: idle vs mid-work, files re-attached, and the cost of the next few turns / cache rebuild. */
+export function buildCompactionQuality(sessions: Iterable<SessionRecord>, topN = 10): CompactionQuality {
+  const rows: CompactionQualityRow[] = [];
+  for (const s of sessions) {
+    if (s.meta.compactEvents.length === 0) continue;
+    const main = s.turns.filter((t) => !t.isSubagent).sort((a, b) => a.timestamp.localeCompare(b.timestamp));
+    for (const ev of s.meta.compactEvents) {
+      const post = main.filter((t) => t.timestamp > ev.timestamp).slice(0, POST_COMPACT_TURNS);
+      const first = post[0];
+      rows.push({
+        sessionId: s.sessionId, projectName: s.projectName, timestamp: ev.timestamp, trigger: ev.trigger,
+        idle: ev.idle === true, tokensLost: Math.max(0, ev.preTokens - ev.postTokens),
+        reattachedFiles: ev.reattachedFiles ?? 0, reattachedTokens: ev.reattachedTokens ?? 0, reattachedRefs: ev.reattachedRefs ?? 0,
+        postTurns: post.length, postCost: post.reduce((a, t) => a + t.cost.totalCost, 0),
+        rebuildWriteTokens: first?.usage.cache_creation_input_tokens ?? 0, rebuildCost: first?.cost.cacheWriteCost ?? 0,
+      });
+    }
+  }
+  return {
+    total: rows.length,
+    idle: compactionGroup(rows.filter((r) => r.idle)),
+    midWork: compactionGroup(rows.filter((r) => !r.idle)),
+    all: compactionGroup(rows),
+    top: [...rows].sort((a, b) => b.postCost - a.postCost).slice(0, topN),
+  };
+}
+
 export interface EfficiencyInsights {
+  // Spend and active time per permission mode (turn attributed to the mode active at its timestamp).
+  permissionModes?: PermissionModeStats;
   context: {
     medianTokens: number;
     p90Tokens: number;
@@ -594,6 +725,7 @@ export function buildEfficiencyInsights(
     },
     queue: { totalQueued, sessionsWithQueue, systemMessages, absorbedMidTurn },
     context, prompts, byOrigin, byEffort, permissions, bashHealth,
+    permissionModes: buildPermissionModeStats(sessions),
     turnDuration,
     thinking: {
       thinkingTokens,

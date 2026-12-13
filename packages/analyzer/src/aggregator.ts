@@ -1,10 +1,10 @@
 import { sumUsage, sumCost } from "./cost.js";
 import { getProjectName, getProjectPath } from "./scanner.js";
 import { scanClaudeMd } from "./claude-md.js";
-import { emptyMeta, emptyLatency, emptyLatencyPart, emptySkills, MAX_INSTRUCTION_LOADS, mergeArtifactLists } from "./parser.js";
+import { emptyMeta, emptyLatency, emptyLatencyPart, emptySkills, MAX_INSTRUCTION_LOADS, mergeArtifactLists, MAX_PERMISSION_TIMELINE } from "./parser.js";
 import { mergeBackgroundTasks, mergeScheduledFires, mergeCronTasks } from "./background.js";
 import { addReportedCost } from "./reconcile.js";
-import type { LatencyMeta, LatencyPart, TurnRecord, SessionRecord, ProjectRecord, GlobalSummary, DailyStats, SessionMeta, SkillMeta, InstructionLoad } from "./types.js";
+import type { LatencyMeta, LatencyPart, TurnRecord, SessionRecord, ProjectRecord, GlobalSummary, DailyStats, SessionMeta, SkillMeta, InstructionLoad, PermissionModeChange } from "./types.js";
 
 function mergeLatencyPart(a: LatencyPart = emptyLatencyPart(), b: LatencyPart = emptyLatencyPart()): LatencyPart {
   const byTool: LatencyPart["toolExecByTool"] = {};
@@ -64,12 +64,24 @@ function mergeInstructionLoads(a: InstructionLoad[] = [], b: InstructionLoad[] =
   return out;
 }
 
+function mergePermissionTimeline(a: PermissionModeChange[] = [], b: PermissionModeChange[] = []): PermissionModeChange[] {
+  const out: PermissionModeChange[] = [];
+  for (const c of [...a, ...b].sort((x, y) => x.ts.localeCompare(y.ts))) {
+    if (out.length && out[out.length - 1]!.mode === c.mode) continue;
+    if (out.length >= MAX_PERMISSION_TIMELINE) break;
+    out.push({ ...c });
+  }
+  return out;
+}
+
 export function mergeMeta(a: SessionMeta, b: SessionMeta): SessionMeta {
   return {
     aiTitle: a.aiTitle ?? b.aiTitle,
     entrypoint: a.entrypoint ?? b.entrypoint,
     gitBranch: a.gitBranch ?? b.gitBranch,
     permissionMode: a.permissionMode ?? b.permissionMode,
+    permissionTimeline: mergePermissionTimeline(a.permissionTimeline, b.permissionTimeline),
+    commandPermissionEvents: (a.commandPermissionEvents ?? 0) + (b.commandPermissionEvents ?? 0),
     version: a.version ?? b.version,
     mcpTools: [...new Set([...a.mcpTools, ...b.mcpTools])],
     mcpToolCalls: mergeToolCallCounts(a.mcpToolCalls ?? {}, b.mcpToolCalls ?? {}),

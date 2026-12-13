@@ -32,7 +32,12 @@ interface ProjectRow {
   totalCost: number;
 }
 
+interface QualityGroup { count: number; avgTokensLost: number; avgReattachedFiles: number; avgReattachedTokens: number; avgRefs: number; avgPostCost: number; avgRebuildCost: number }
+interface QualityRow { sessionId: string; projectName: string; timestamp: string; idle: boolean; reattachedFiles: number; reattachedTokens: number; reattachedRefs: number; postTurns: number; postCost: number; rebuildCost: number }
+interface Quality { total: number; idle: QualityGroup; midWork: QualityGroup; top: QualityRow[] }
+
 interface CompactionData {
+  quality?: Quality;
   globalStats: GlobalStats;
   costComparison: CostComparison;
   projectBreakdown: ProjectRow[];
@@ -151,6 +156,43 @@ export function CompactionReport() {
               </div>
             </div>
           </section>
+
+          {/* Compaction quality */}
+          {data.quality && data.quality.total > 0 && (
+            <section className="card">
+              <h2>Compaction Quality</h2>
+              <p className="section-desc">
+                Idle = compacted while the user was away (before the prompt cache expired). Next-turns = first 3 main turns after the compaction; rebuild = cache-write cost of the first. Refs are path-only re-attachments (no size recorded).
+              </p>
+              <table className="table">
+                <thead><tr><th>Kind</th><th>Count</th><th>Avg lost</th><th>Files re-attached</th><th>Re-attached size</th><th>Refs</th><th>Next-turns cost</th><th>Rebuild cost</th></tr></thead>
+                <tbody>
+                  {([["Idle", data.quality.idle], ["Mid-work", data.quality.midWork]] as const).map(([label, q]) => (
+                    <tr key={label}>
+                      <td>{label}</td><td>{q.count}</td><td>{fmtTokens(q.avgTokensLost)}</td>
+                      <td>{q.avgReattachedFiles.toFixed(1)}</td><td>{fmtTokens(q.avgReattachedTokens)}</td><td>{q.avgRefs.toFixed(1)}</td>
+                      <td>{fmtCost(q.avgPostCost)}</td><td>{fmtCost(q.avgRebuildCost)}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+              <h3>Costliest post-compaction windows</h3>
+              <table className="table">
+                <thead><tr><th>When</th><th>Project</th><th>Kind</th><th>Files</th><th>Next-turns cost</th><th>Rebuild</th></tr></thead>
+                <tbody>
+                  {data.quality.top.map((r) => (
+                    <tr key={`${r.sessionId}-${r.timestamp}`}>
+                      <td>{r.timestamp.slice(0, 16).replace("T", " ")}</td>
+                      <td><Link href={`/session/${r.sessionId}`}>{r.projectName}</Link></td>
+                      <td>{r.idle ? "idle" : "mid-work"}</td>
+                      <td>{r.reattachedFiles} ({fmtTokens(r.reattachedTokens)}) + {r.reattachedRefs} refs</td>
+                      <td>{fmtCost(r.postCost)}</td><td>{fmtCost(r.rebuildCost)}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </section>
+          )}
 
           {/* Trigger breakdown */}
           {triggerEntries.length > 0 && (

@@ -1,4 +1,4 @@
-import type { GlobalSummary, ProjectSummary, ProjectDetail, SessionDetail, ActiveSession, RawMessage, AppConfig, ProjectMemory, InstructionLoadAnalytics } from "./types";
+import type { GlobalSummary, ProjectSummary, ProjectDetail, SessionDetail, ActiveSession, LongTermHistory, RawMessage, AppConfig, ProjectMemory, InstructionLoadAnalytics } from "./types";
 
 async function get<T>(path: string): Promise<T> {
   const res = await fetch(path);
@@ -14,6 +14,7 @@ export const api = {
   sessionMessages: (id: string) => get<RawMessage[]>(`/api/sessions/${id}/messages`),
   refresh: () => fetch("/api/refresh", { method: "POST" }).then((r) => r.json()),
   activeSessions: () => get<ActiveSession[]>("/api/active-sessions"),
+  longTermHistory: () => get<LongTermHistory>("/api/long-term-history"),
   config: () => get<AppConfig>("/api/config"),
   projectMemory: (key: string) => get<ProjectMemory>(`/api/projects/${encodeURIComponent(key)}/memory`),
   instructionLoads: () => get<InstructionLoadAnalytics>("/api/instruction-loads"),

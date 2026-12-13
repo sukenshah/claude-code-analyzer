@@ -4,7 +4,7 @@ import { calculateCost, estimateCacheMissCost } from "./cost.js";
 import { addReportedCost } from "./reconcile.js";
 import { CHARS_PER_TOKEN } from "./claude-md.js";
 import { recordTaskStatus, recordScheduledFire, recordCronCarry } from "./background.js";
-import type { CronTaskMeta, BackgroundTaskMeta, ScheduledFireMeta, ArtifactMeta, TurnRecord, ScanEntry, SessionMeta, LatencyMeta, LatencyPart, CompactEvent, ReportedCost, TimelineEvent, SkillInvocation, SkillMeta, InstructionLoad } from "./types.js";
+import type { PermissionModeChange, CronTaskMeta, BackgroundTaskMeta, ScheduledFireMeta, ArtifactMeta, TurnRecord, ScanEntry, SessionMeta, LatencyMeta, LatencyPart, CompactEvent, ReportedCost, TimelineEvent, SkillInvocation, SkillMeta, InstructionLoad } from "./types.js";
 
 interface RawUsage {
   input_tokens?: number;
@@ -67,7 +67,7 @@ interface RawLine {
     names?: string[];
     skillCount?: number;
     isInitial?: boolean;
-    content?: string | { content?: string; path?: string; type?: string };
+    content?: string | { content?: string; path?: string; type?: string; file?: { content?: string } };
     path?: string;
     reason?: string;
     files?: Array<{ path?: string; type?: string; content?: string }>;
@@ -138,6 +138,7 @@ export const MAX_TOOL_EXEC_MS = 30 * 60 * 1000;
 
 
 export const MAX_INSTRUCTION_LOADS = 200;
+export const MAX_PERMISSION_TIMELINE = 200;
 export const MAX_ARTIFACTS = 100;
 export const MAX_ARTIFACT_PROMPTS = 50;
 
@@ -228,7 +229,7 @@ export function addInstructionLoad(list: InstructionLoad[], load: Omit<Instructi
 
 export function emptyMeta(): SessionMeta {
   return {
-    aiTitle: null, entrypoint: null, gitBranch: null, permissionMode: null, version: null,
+    aiTitle: null, entrypoint: null, gitBranch: null, permissionMode: null, permissionTimeline: [], commandPermissionEvents: 0, version: null,
     mcpTools: [], mcpToolCalls: {}, compactEvents: [], limitHitCount: 0,
     hookInvocations: 0, hookErrors: 0, hookDurationMs: 0, queuedMessages: 0,
     queuedSystemMessages: 0, queueAbsorbedMidTurn: 0, permissionDecisions: {}, bashTimeouts: 0, bashLargeOutputs: 0,
@@ -334,6 +335,8 @@ export async function parseFile(entry: ScanEntry): Promise<{ turns: TurnRecord[]
   let fireCount = 0;
   const cronTasks = new Map<string, CronTaskMeta>();
   const attachmentSkillSeen = new Set<string>();
+  // Latest compact boundary whose post-compaction window (until the next assistant line) is still open.
+  let openCompact: CompactEvent | null = null;
   const skillToolIds = new Set<string>();
   const artifactEntries: ArtifactMeta[] = [];
   const artifactPending = new Map<string, { action: string; slug?: string; title?: string; url?: string; ts: string; promptId: string | null }>();
@@ -403,6 +406,17 @@ export async function parseFile(entry: ScanEntry): Promise<{ turns: TurnRecord[]
     }
     if (parsed.permissionMode && !meta.permissionMode) {
       meta.permissionMode = parsed.permissionMode;
+    }
+    // Permission-mode timeline: `permission-mode` records, per-user-line mode, and auto_mode attachments.
+    {
+      const tl = meta.permissionTimeline!;
+      const pmSource = parsed.type === "permission-mode" ? "permission-mode" : parsed.type === "user" ? "user"
+        : parsed.type === "attachment" && parsed.attachment?.type === "auto_mode" ? "auto_mode" : null;
+      const pmMode = pmSource === "auto_mode" ? "auto" : pmSource ? parsed.permissionMode : undefined;
+      if (pmSource && typeof pmMode === "string" && pmMode && tl.length < MAX_PERMISSION_TIMELINE && tl[tl.length - 1]?.mode !== pmMode) {
+        tl.push({ ts: parsed.timestamp ?? lastSeenTimestamp ?? "", mode: pmMode, source: pmSource });
+      }
+      if (parsed.type === "attachment" && parsed.attachment?.type === "command_permissions") meta.commandPermissionEvents!++;
     }
     if (parsed.version && !meta.version) {
       meta.version = parsed.version;
@@ -520,8 +534,25 @@ export async function parseFile(entry: ScanEntry): Promise<{ turns: TurnRecord[]
         preTokens: parsed.compactMetadata.preTokens ?? 0,
         postTokens: parsed.compactMetadata.postTokens ?? 0,
         durationMs: parsed.compactMetadata.durationMs ?? 0,
+        idle: false, reattachedFiles: 0, reattachedChars: 0, reattachedTokens: 0, reattachedRefs: 0,
       };
       meta.compactEvents.push(ev);
+      openCompact = ev;
+    } else if (openCompact) {
+      // Post-compaction window: until the first assistant line, collect re-attached files and the idle notice.
+      if (parsed.type === "assistant") openCompact = null;
+      else if (parsed.type === "attachment" && parsed.attachment?.type === "file") {
+        const c = parsed.attachment.content;
+        const text = typeof c === "object" && c ? c.file?.content ?? c.content : undefined;
+        const chars = typeof text === "string" ? text.length : 0;
+        openCompact.reattachedFiles = (openCompact.reattachedFiles ?? 0) + 1;
+        openCompact.reattachedChars = (openCompact.reattachedChars ?? 0) + chars;
+        openCompact.reattachedTokens = Math.round(openCompact.reattachedChars / CHARS_PER_TOKEN);
+      } else if (parsed.type === "attachment" && parsed.attachment?.type === "compact_file_reference") {
+        openCompact.reattachedRefs = (openCompact.reattachedRefs ?? 0) + 1;
+      } else if (parsed.type === "system" && parsed.subtype === "informational" && typeof parsed.content === "string" && parsed.content.startsWith("Compacted while idle")) {
+        openCompact.idle = true;
+      }
     }
 
     // Stop-hook summaries (counted here; Stop hook attachments are skipped above).

@@ -92,6 +92,21 @@ export interface CompactEvent {
   preTokens: number;
   postTokens: number;
   durationMs: number;
+  // Compaction quality (v15). idle: Claude Code noted "Compacted while idle" (user was away) vs mid-work.
+  idle?: boolean;
+  // Files re-attached with content after the boundary (attachment type `file`) and their size.
+  reattachedFiles?: number;
+  reattachedChars?: number;
+  reattachedTokens?: number;
+  // Path-only re-attachments (attachment type `compact_file_reference`); carry no size.
+  reattachedRefs?: number;
+}
+
+// One permission-mode change: `source` is the record that revealed it (permission-mode, user, auto_mode).
+export interface PermissionModeChange {
+  ts: string;
+  mode: string;
+  source: string;
 }
 
 // Claude Code's own cost accounting, from `cost-state` records. Cumulative per process
@@ -150,6 +165,10 @@ export interface SessionMeta {
   entrypoint: string | null;
   gitBranch: string | null;
   permissionMode: string | null;
+  // Mode changes over the session (consecutive duplicates dropped, bounded).
+  permissionTimeline?: PermissionModeChange[];
+  // Number of `command_permissions` attachments (allowed-tools lists applied by a command/skill).
+  commandPermissionEvents?: number;
   version: string | null;
   mcpTools: string[];
   mcpToolCalls: Record<string, number>;

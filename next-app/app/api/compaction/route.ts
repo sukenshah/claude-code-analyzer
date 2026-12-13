@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { buildCompactionQuality } from "@claude-analyzer/analyzer";
 import { ensureLoaded } from "@/lib/server/cache";
 
 export async function GET() {
@@ -107,6 +108,7 @@ export async function GET() {
         nonCompactedSessionCount,
       },
       projectBreakdown,
+      quality: buildCompactionQuality([...result.projects.values()].flatMap((p) => p.sessions), 10),
     });
   } catch (e) {
     return NextResponse.json({ error: String(e) }, { status: 500 });

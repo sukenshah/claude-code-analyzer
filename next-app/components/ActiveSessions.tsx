@@ -34,10 +34,11 @@ export function ActiveSessions() {
       <h2>Live Sessions</h2>
       <div className="active-sessions">
         {sessions.map((s) => {
-          const isHot = s.secondsAgo < 120;
+          const ended = s.state === "ended";
+          const isHot = s.state === "busy" || (s.state !== "idle" && !ended && s.secondsAgo < 120);
           return (
-            <div key={s.sessionId} className="active-session-row">
-              <span className={`live-dot ${isHot ? "live-dot-hot" : "live-dot-warm"}`} />
+            <div key={s.sessionId} className="active-session-row" style={ended ? { opacity: 0.6 } : undefined}>
+              <span className={`live-dot ${ended ? "" : isHot ? "live-dot-hot" : "live-dot-warm"}`} style={ended ? { background: "#888" } : undefined} />
               <div className="active-session-main">
                 <Link href={`/session/${s.sessionId}`} className="link active-session-title">
                   {s.aiTitle ?? s.sessionId.slice(0, 12) + "…"}
@@ -48,6 +49,9 @@ export function ActiveSessions() {
                   </Link>
                   {s.gitBranch && s.gitBranch !== "HEAD" && (
                     <span className="badge badge-branch">⎇ {s.gitBranch}</span>
+                  )}
+                  {s.state && s.state !== "active" && (
+                    <span className="badge">{ended ? "ended / crashed" : s.state}</span>
                   )}
                   {s.entrypoint && (
                     <span className="badge">{s.entrypoint.replace("claude-", "")}</span>

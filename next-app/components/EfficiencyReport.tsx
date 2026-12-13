@@ -101,6 +101,7 @@ interface EfficiencyData {
   byOrigin?: Array<{ origin: string; prompts: number; turns: number; cost: number; costShare: number }>;
   byEffort?: Array<{ effort: string; turns: number; cost: number; outputTokens: number; costShare: number }>;
   permissions?: { total: number; autoApproved: number; manualApproved: number; rejected: number; manualRate: number };
+  permissionModes?: { rows: Array<{ mode: string; turns: number; cost: number; costShare: number; sessions: number; activeMs: number }>; sessionsWithChanges: number; totalChanges: number; commandPermissionEvents: number };
   bashHealth?: { calls: number; timeouts: number; largeOutputs: number; timeoutRate: number };
   turnDuration?: { count: number; medianMs: number; p90Ms: number; totalMs: number };
   thinking?: { thinkingTokens: number; outputTokens: number; share: number; estimatedCost: number };
@@ -701,6 +702,27 @@ export function EfficiencyReport() {
                 <tr key={d.kind}><td>Denied: {prettify(d.kind)}</td><td>{d.count}</td></tr>
               ))}
               <tr><td>API errors</td><td>{data.apiErrors ?? 0}</td></tr>
+            </tbody>
+          </table>
+        </section>
+      )}
+
+      {/* Spend by permission mode */}
+      {(data.permissionModes?.rows.length ?? 0) > 0 && (
+        <section className="card">
+          <h2>Spend by Permission Mode</h2>
+          <p className="section-desc">
+            Each turn is attributed to the permission mode active at its timestamp. {data.permissionModes!.totalChanges} mode changes across {data.permissionModes!.sessionsWithChanges} sessions.
+          </p>
+          <table className="table">
+            <thead><tr><th>Mode</th><th>Turns</th><th>Sessions</th><th>Cost</th><th>Share</th><th>Active time</th></tr></thead>
+            <tbody>
+              {data.permissionModes!.rows.map((r) => (
+                <tr key={r.mode}>
+                  <td><code>{r.mode}</code></td><td>{r.turns}</td><td>{r.sessions}</td>
+                  <td>{fmtCost(r.cost)}</td><td>{fmtPct(r.costShare * 100)}</td><td>{(r.activeMs / 3600000).toFixed(1)}h</td>
+                </tr>
+              ))}
             </tbody>
           </table>
         </section>

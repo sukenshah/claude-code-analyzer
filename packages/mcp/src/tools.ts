@@ -3,7 +3,7 @@ import { join } from "path";
 import { homedir } from "os";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
-import { analyze, formatCost, simulateCost, isKnownModel, getActiveSessions, buildEfficiencyInsights, buildCostReconciliation, buildSubagentAnalytics, buildSkillAnalytics, buildArtifactAnalytics, buildBackgroundAnalytics, searchPrompts, buildInstructionLoadAnalytics, readProjectMemory, resolveClaudeProjectsDir, getProjectName } from "@claude-analyzer/analyzer";
+import { analyze, formatCost, simulateCost, isKnownModel, getActiveSessions, getLiveSessionView, readStatsCache, buildLongTermHistory, buildEfficiencyInsights, buildPermissionModeStats, buildCompactionQuality, buildCostReconciliation, buildSubagentAnalytics, buildSkillAnalytics, buildArtifactAnalytics, buildBackgroundAnalytics, searchPrompts, buildInstructionLoadAnalytics, readProjectMemory, resolveClaudeProjectsDir, getProjectName } from "@claude-analyzer/analyzer";
 import type { AnalysisResult } from "@claude-analyzer/analyzer";
 
 let cachedResult: AnalysisResult | null = null;
@@ -320,6 +320,12 @@ export function registerTools(server: McpServer): void {
         lines.push(`Turn duration median: ${(med / 1000).toFixed(1)}s  (${durs.length} turns timed)`);
       }
 
+      const pmt = session.meta.permissionTimeline ?? [];
+      if (pmt.length > 0) {
+        const pms = buildPermissionModeStats([session]);
+        lines.push(``, `Permission modes: ${pmt.length - 1} change(s)  ` + pms.rows.map((r) => `${r.mode} ${formatCost(r.cost)} (${r.turns} turns)`).join(", "));
+        if (pmt.length > 1) lines.push(`  timeline: ` + pmt.slice(0, 12).map((c) => `${c.ts.slice(11, 16)} ${c.mode}`).join(" → ") + (pmt.length > 12 ? " …" : ""));
+      }
       const tl = session.meta.timeline ?? [];
       if (tl.length > 0) {
         const clipT = (x: string | undefined, n: number) => { const v = (x ?? "").replace(/\s+/g, " ").trim(); return v.length > n ? v.slice(0, n - 1) + "…" : v; };
@@ -764,6 +770,10 @@ export function registerTools(server: McpServer): void {
 
       projRows.sort((a, b) => b.compactions - a.compactions);
       const scope = input.project ? `project: ${input.project}` : "all projects";
+      const cq = buildCompactionQuality([...result.projects.values()]
+        .filter((p) => !projQ || p.projectName.toLowerCase().includes(projQ)).flatMap((p) => p.sessions), 5);
+      const cqLine = (label: string, g: typeof cq.all) =>
+        `  ${label.padEnd(10)} ${String(g.count).padStart(4)}  lost ${fmtTokens(g.avgTokensLost)}  re-attached ${g.avgReattachedFiles.toFixed(1)} files (${fmtTokens(g.avgReattachedTokens)}) + ${g.avgRefs.toFixed(1)} refs  next-turns ${formatCost(g.avgPostCost)}  rebuild ${formatCost(g.avgRebuildCost)}`;
       const text = [
         `Compaction Stats (${scope})`,
         ``,
@@ -779,9 +789,16 @@ export function registerTools(server: McpServer): void {
         `  Compacted:      ${formatCost(compactedCount > 0 ? compactedCostSum / compactedCount : 0)} avg  (${compactedCount} sessions)`,
         `  Not compacted:  ${formatCost(nonCompactedCount > 0 ? nonCompactedCostSum / nonCompactedCount : 0)} avg  (${nonCompactedCount} sessions)`,
         ``,
+        `── Quality: idle vs mid-work (avg per compaction) ────`,
+        cqLine("idle", cq.idle), cqLine("mid-work", cq.midWork),
+        `  (next-turns = first 3 main turns after; rebuild = cache-write cost of the first; refs = path-only re-attachments)`,
+        ``,
         `── Top Projects by Compactions ───────────────────────`,
         ...(projRows.length === 0 ? ["  (none)"] : projRows.slice(0, 12).map((p) =>
           `  ${p.name.padEnd(28)} ${String(p.compactions).padStart(4)} compactions  ${p.sessions} sessions  ${fmtTokens(p.tokensLost)} lost`)),
+        ``,
+        `── Costliest Post-Compaction Windows ─────────────────`,
+        ...cq.top.map((r) => `  ${formatCost(r.postCost).padStart(8)}  ${r.timestamp.slice(0, 16).replace("T", " ")}  ${r.idle ? "idle" : "mid-work"}  ${r.projectName}  rebuild ${formatCost(r.rebuildCost)}`),
       ].join("\n");
 
       return { content: [{ type: "text", text }] };
@@ -891,7 +908,7 @@ export function registerTools(server: McpServer): void {
     "get_active_sessions",
     {
       description:
-        "List Claude Code sessions that are currently active (a session file modified within the threshold). " +
+        "List Claude Code sessions that are currently active (read from Claude Code's session registry with pid liveness and busy/idle status; falls back to a JSONL modified-within-threshold heuristic when no registry exists). " +
         "Shows project, AI title, turn count, cost so far, git branch, and how long ago it was last active. " +
         "Use to see what's running right now.",
       inputSchema: {
@@ -900,6 +917,24 @@ export function registerTools(server: McpServer): void {
     },
     async (input) => {
       const thresholdMs = Math.max(1, input.threshold_minutes ?? 10) * 60 * 1000;
+      const live = await getLiveSessionView();
+      if (live.length > 0) {
+        const now0 = Date.now();
+        const ago = (ms: number): string => {
+          const s = Math.max(0, Math.floor((now0 - ms) / 1000));
+          return s < 60 ? `${s}s ago` : s < 3600 ? `${Math.floor(s / 60)}m ago` : `${Math.floor(s / 3600)}h ago`;
+        };
+        const running = live.filter((l) => l.state !== "ended").length;
+        const rows = live.map(({ entry, state, session: s }) => {
+          const label = state === "ended" ? "ended/crashed" : state;
+          const when = ago(Math.max(entry.updatedAt, s?.lastModifiedMs ?? 0, entry.startedAt));
+          if (!s) return `  ${label.padEnd(13)} ${when.padEnd(8)} ${entry.sessionId.slice(0, 8)} (no JSONL log yet)`;
+          const turns = s.turns.filter((t) => !t.isSubagent).length;
+          const branch = s.meta.gitBranch ? ` [${s.meta.gitBranch}]` : "";
+          return `  ${label.padEnd(13)} ${when.padEnd(8)} ${s.projectName}${branch} — ${s.meta.aiTitle ?? s.sessionId.slice(0, 8)}\n    ${turns} turns · ${formatCost(s.totalCost)} · ${fmtTokens(s.totals.input_tokens + s.totals.output_tokens)} tokens`;
+        });
+        return { content: [{ type: "text", text: [`Live Sessions (session registry): ${running} running, ${live.length - running} ended/crashed`, ``, ...rows].join("\n") }] };
+      }
       const sessions = await getActiveSessions(thresholdMs);
       if (sessions.length === 0) {
         return { content: [{ type: "text", text: `No active sessions in the last ${input.threshold_minutes ?? 10} minutes.` }] };
@@ -1083,6 +1118,15 @@ export function registerTools(server: McpServer): void {
         extra.push(
           `── Permissions ───────────────────────────────────────`,
           `  Decisions: ${pm.total}   auto-approved: ${pm.autoApproved}   manually approved: ${pm.manualApproved} (${fmtPct(pm.manualRate)})   rejected: ${pm.rejected}`,
+          ``
+        );
+      }
+      const pmodes = ins.permissionModes;
+      if (pmodes && pmodes.rows.length > 0) {
+        extra.push(
+          `── Spend by Permission Mode ──────────────────────────`,
+          ...pmodes.rows.map((r) => `  ${r.mode.padEnd(18)} ${String(r.turns).padStart(6)} turns  ${formatCost(r.cost).padStart(9)}  ${fmtPct(r.costShare * 100)}  ${r.sessions} sessions  ${(r.activeMs / 3600000).toFixed(1)}h active`),
+          `  Mode changes: ${pmodes.totalChanges} across ${pmodes.sessionsWithChanges} sessions   command_permissions events: ${pmodes.commandPermissionEvents}`,
           ``
         );
       }
@@ -1610,6 +1654,47 @@ export function registerTools(server: McpServer): void {
         ...rows,
       ].join("\n");
       return { content: [{ type: "text", text }] };
+    }
+  );
+
+  // ── get_long_term_history ────────────────────────────────────────────────────
+
+  server.registerTool(
+    "get_long_term_history",
+    {
+      description:
+        "Long-term daily/monthly token history from Claude Code's stats cache (~/.claude/stats-cache.json), which can predate retained JSONL logs, " +
+        "merged with JSONL-derived days where both exist. Each day is marked with its source (stats-cache, jsonl, both). Cost is only known for JSONL days.",
+      inputSchema: {
+        granularity: z.enum(["daily", "monthly"]).optional().default("monthly").describe("Row granularity (default monthly)."),
+        days: z.number().optional().default(0).describe("Limit to the last N days (0 = all time)."),
+      },
+    },
+    async (input) => {
+      const result = await getResult();
+      const jsonl = result.summary.dailyStats.map((d) => ({ date: d.date, cost: d.cost, tokens: d.input_tokens + d.output_tokens }));
+      const h = buildLongTermHistory(readStatsCache(), jsonl);
+      if (h.days.length === 0) return { content: [{ type: "text", text: "No history found (no stats cache and no JSONL data)." }] };
+      const cutoff = input.days && input.days > 0 ? cutoffDate(input.days) : null;
+      const days = cutoff ? h.days.filter((d) => d.date >= cutoff) : h.days;
+      const head = [
+        `Long-term history: ${h.firstDate} to ${h.lastDate}`,
+        h.available
+          ? `Stats cache computed through ${h.lastComputedDate}. Days: ${h.statsOnlyDays} stats-cache only (no JSONL), ${h.bothDays} both, ${h.jsonlOnlyDays} JSONL only.`
+          : `No stats cache found; showing JSONL-derived days only.`,
+        `Tokens are input+output (stats-cache has no cache-token split); cost is JSONL-only.`,
+        ``,
+      ];
+      let rows: string[];
+      if (input.granularity === "daily") {
+        rows = days.map((d) => `  ${d.date}  ${d.source.padEnd(11)} ${fmtTokens(d.tokens).padStart(8)} tok  ${(d.cost !== undefined ? formatCost(d.cost) : "—").padStart(9)}` +
+          (d.messageCount !== undefined ? `  ${d.messageCount} msgs, ${d.sessionCount} sessions` : ""));
+      } else {
+        const monthSet = new Set(days.map((d) => d.date.slice(0, 7)));
+        rows = h.months.filter((m) => monthSet.has(m.month)).map((m) =>
+          `  ${m.month}  ${fmtTokens(m.tokens).padStart(8)} tok  ${(m.cost > 0 ? formatCost(m.cost) : "—").padStart(9)}  ${m.days} days (${m.statsOnlyDays} stats-cache only)`);
+      }
+      return { content: [{ type: "text", text: [...head, ...rows].join("\n") }] };
     }
   );
 

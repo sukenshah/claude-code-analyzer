@@ -4,14 +4,16 @@ import { parseFile } from "./parser.js";
 import { aggregateToSessions, aggregateToProjects, buildGlobalSummary, mergeMeta } from "./aggregator.js";
 import { isFileCached, saveTurns, loadCachedTurns, loadCachedMeta } from "./cache.js";
 import { buildSubagentInfos } from "./subagents.js";
+import { readLiveSessions } from "./live-sessions.js";
+import type { LiveSessionEntry } from "./live-sessions.js";
 import type { SubagentInfo } from "./subagents.js";
 import type { TurnRecord, SessionRecord, ProjectRecord, GlobalSummary, SessionMeta } from "./types.js";
 
 export type { TurnRecord, SessionRecord, ProjectRecord, GlobalSummary };
-export type { TokenUsage, CostBreakdown, DailyStats, ScanEntry, ClaudeMdFile, ClaudeMdSummary, SessionMeta, CompactEvent, ReportedCost, ReportedModelCost, ReportedWindow, ThinkingDropEvent, LatencyMeta, LatencyPart, TimelineEvent, TimelineEventKind, SkillMeta, ArtifactMeta, BackgroundTaskMeta, ScheduledFireMeta, CronTaskMeta, SkillInvocation, SkillListingMeta, SkillInvocationSource, InstructionLoad, InstructionKind, InstructionScope, InstructionTrigger } from "./types.js";
+export type { TokenUsage, CostBreakdown, DailyStats, ScanEntry, ClaudeMdFile, ClaudeMdSummary, SessionMeta, CompactEvent, PermissionModeChange, ReportedCost, ReportedModelCost, ReportedWindow, ThinkingDropEvent, LatencyMeta, LatencyPart, TimelineEvent, TimelineEventKind, SkillMeta, ArtifactMeta, BackgroundTaskMeta, ScheduledFireMeta, CronTaskMeta, SkillInvocation, SkillListingMeta, SkillInvocationSource, InstructionLoad, InstructionKind, InstructionScope, InstructionTrigger } from "./types.js";
 export { calculateCost, sumUsage, sumCost, formatCost, estimateCacheMissCost, getModelPricing, isKnownModel, simulateCost } from "./cost.js";
 export type { ModelPricing, CacheSplit } from "./cost.js";
-export { buildEfficiencyInsights } from "./analytics.js";
+export { buildEfficiencyInsights, buildPermissionModeStats, buildCompactionQuality, POST_COMPACT_TURNS } from "./analytics.js";
 export { buildCostReconciliation, reconcileSession, isTurnReported, addReportedCost } from "./reconcile.js";
 export { buildSubagentInfos, buildSubagentAnalytics, readSubagentMeta, isModelMismatch } from "./subagents.js";
 export type { SubagentInfo, SubagentMetaFile, SubagentAnalytics } from "./subagents.js";
@@ -23,6 +25,10 @@ export { buildArtifactAnalytics } from "./artifacts.js";
 export type { ArtifactAnalytics, ArtifactRow, ArtifactSessionRow } from "./artifacts.js";
 export { readPromptHistory, searchPrompts, encodeProjectKey, resolveHistoryFile } from "./history.js";
 export type { HistoryEntry, PromptHit, PromptSearchOptions, PromptSearchResult } from "./history.js";
+export { readLiveSessions, resolveSessionsDir, isPidAlive } from "./live-sessions.js";
+export type { LiveSessionEntry } from "./live-sessions.js";
+export { readStatsCache, buildLongTermHistory, resolveStatsCacheFile } from "./stats-cache.js";
+export type { StatsCache, StatsCacheDay, LongTermHistory, LongTermDay, JsonlDay } from "./stats-cache.js";
 export { skillPlugin } from "./parser.js";
 export { buildInstructionLoadAnalytics } from "./instruction-loads.js";
 export type { InstructionLoadAnalytics, InstructionFileRow, ProjectInstructionLoads } from "./instruction-loads.js";
@@ -32,6 +38,7 @@ export type { CostReconciliation, ModelReconciliation, SessionReconciliation } f
 export type {
   EfficiencyInsights, CadenceStats, TemporalBucket, CacheMissReasonRow, ToolReliabilityRow, PermissionDenialRow,
   ContextBucketRow, ContextTopSessionRow, OriginRow, EffortRow, ThinkingDropSummary, LatencySummary, LatencyThread,
+  PermissionModeRow, PermissionModeStats, CompactionQuality, CompactionQualityRow, CompactionQualityGroup,
 } from "./analytics.js";
 export { getProjectName, getProjectPath, scanProjects, extractProjectPaths, resolveClaudeProjectsDir, getCandidateClaudeProjectsDirs } from "./scanner.js";
 export { readConfig, writeConfig } from "./config.js";
@@ -53,7 +60,7 @@ function dedupTurnsByUuid(turns: TurnRecord[]): TurnRecord[] {
   return [...seen.values()];
 }
 
-export async function getActiveSessions(thresholdMs = 10 * 60 * 1000): Promise<ActiveSessionRecord[]> {
+export async function getActiveSessions(thresholdMs = 10 * 60 * 1000, extraSessionIds?: Iterable<string>): Promise<ActiveSessionRecord[]> {
   const now = Date.now();
   const entries = scanProjects();
 
@@ -68,6 +75,7 @@ export async function getActiveSessions(thresholdMs = 10 * 60 * 1000): Promise<A
   for (const e of entries) {
     if (now - (fileMtimes.get(e.filePath) ?? 0) <= thresholdMs) activeSessionIds.add(e.sessionId);
   }
+  if (extraSessionIds) for (const id of extraSessionIds) activeSessionIds.add(id);
   if (activeSessionIds.size === 0) return [];
 
   // Parse all files for active sessions; re-parse recently-changed ones
@@ -107,6 +115,31 @@ export async function getActiveSessions(thresholdMs = 10 * 60 * 1000): Promise<A
   return [...sessions.values()]
     .map(s => ({ ...s, lastModifiedMs: sessionMtimes.get(s.sessionId) ?? 0 }))
     .sort((a, b) => b.lastModifiedMs - a.lastModifiedMs);
+}
+
+export type LiveState = "busy" | "idle" | "ended";
+export interface LiveSessionView {
+  entry: LiveSessionEntry;
+  state: LiveState; // dead pid => "ended" (exited or crashed; registry file left behind)
+  /** Matched JSONL session (cost so far etc.); undefined when the sessionId has no log yet. */
+  session?: ActiveSessionRecord;
+}
+
+/**
+ * Sessions from the session registry joined to JSONL by sessionId. Live (pid alive) entries always;
+ * dead-pid entries only when updated within `endedWithinMs` (default 24h).
+ */
+export async function getLiveSessionView(endedWithinMs = 24 * 3600_000): Promise<LiveSessionView[]> {
+  const now = Date.now();
+  const entries = readLiveSessions().filter((e) => e.alive || now - Math.max(e.updatedAt, e.startedAt) <= endedWithinMs);
+  if (entries.length === 0) return [];
+  const sessions = await getActiveSessions(0, entries.map((e) => e.sessionId));
+  const byId = new Map(sessions.map((s) => [s.sessionId, s]));
+  return entries.map((entry) => ({
+    entry,
+    state: !entry.alive ? "ended" : entry.status === "busy" ? "busy" : "idle",
+    session: byId.get(entry.sessionId),
+  }));
 }
 
 export interface AnalysisResult {

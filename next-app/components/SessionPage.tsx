@@ -112,6 +112,20 @@ export function SessionPage() {
   const orderedMessages = msgOrder === "asc" ? filteredMessages : [...filteredMessages].reverse();
   const { page: msgPage, setPage: setMsgPage, paged: pagedMessages, total: msgTotal } = usePagination(orderedMessages);
 
+  const modeSpend = useMemo(() => {
+    const tl = [...(session?.meta.permissionTimeline ?? [])].sort((a, b) => a.ts.localeCompare(b.ts));
+    const by = new Map<string, { turns: number; cost: number }>();
+    if (!session || tl.length === 0) return [];
+    let idx = -1;
+    for (const t of [...session.turns].sort((a, b) => a.timestamp.localeCompare(b.timestamp))) {
+      while (idx + 1 < tl.length && tl[idx + 1]!.ts <= t.timestamp) idx++;
+      const mode = idx >= 0 ? tl[idx]!.mode : tl[0]!.mode;
+      const r = by.get(mode) ?? { turns: 0, cost: 0 };
+      r.turns++; r.cost += t.cost.totalCost; by.set(mode, r);
+    }
+    return [...by.entries()].map(([mode, r]) => ({ mode, ...r })).sort((a, b) => b.cost - a.cost);
+  }, [session]);
+
   if (error) return <div className="error">{error}</div>;
   if (!session) return <div className="loading">Loading...</div>;
 
@@ -209,6 +223,21 @@ export function SessionPage() {
             <div className="meta-row">
               <span className="meta-label">Permission mode</span>
               <span className="meta-value">{session.meta.permissionMode}</span>
+            </div>
+          )}
+          {(session.meta.permissionTimeline?.length ?? 0) > 0 && (
+            <div className="meta-row">
+              <span className="meta-label">Mode timeline</span>
+              <span className="meta-value">
+                {session.meta.permissionTimeline!.length - 1} change(s)
+                {modeSpend.length > 0 && <> · {modeSpend.map((m) => `${m.mode} ${fmtCost(m.cost)} (${m.turns} turns)`).join(", ")}</>}
+                {session.meta.permissionTimeline!.length > 1 && (
+                  <div className="mono" style={{ fontSize: "0.85em" }}>
+                    {session.meta.permissionTimeline!.slice(0, 20).map((c) => `${c.ts.slice(11, 16)} ${c.mode}`).join(" → ")}
+                    {session.meta.permissionTimeline!.length > 20 ? " …" : ""}
+                  </div>
+                )}
+              </span>
             </div>
           )}
           {(session.meta.backgroundTasks?.length ?? 0) > 0 && (

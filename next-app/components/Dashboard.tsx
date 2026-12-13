@@ -8,6 +8,7 @@ import type { GlobalSummary, ProjectSummary } from "@/lib/types";
 import { Sparkline } from "./Sparkline";
 import { InfoModal } from "./InfoModal";
 import { ActiveSessions } from "./ActiveSessions";
+import { LongTermHistory } from "./LongTermHistory";
 import { usePagination, Pagination } from "./Pagination";
 import { usePlan } from "@/hooks/usePlan";
 import { NavRefreshPopover } from "./NavRefreshPopover";
@@ -224,6 +225,8 @@ export function Dashboard() {
           <p>Check the <strong>By Model</strong> table below to see how tokens break down per model.</p>
         </InfoModal>
       )}
+
+      <LongTermHistory />
 
       <div className="section-row">
         <section className="card">
