@@ -120,6 +120,23 @@ describe("buildContextTax", () => {
     expect(r.sources[0]!.cost).toBeCloseTo(2 * (100 / 1e6) * (p.cacheWrite5m + 2 * p.cacheRead), 9);
   });
 
+  test("injections stop being read after a compaction of their own thread; a re-send after it is a new injection", () => {
+    const tokens = 3500 / CHARS_PER_TOKEN;
+    const turns = [turn("2026-01-01T00:00:01.000Z"), turn("2026-01-01T00:00:03.000Z"), turn("2026-01-01T00:00:05.000Z"), turn("2026-01-01T00:00:07.000Z"), turn("2026-01-01T00:00:06.000Z", "ag")];
+    const ev = (timestamp: string, o: Record<string, unknown> = {}) => ({ timestamp, trigger: "auto", preTokens: 2, postTokens: 1, durationMs: 1, ...o });
+    const s = session("s1", turns, [inj("2026-01-01T00:00:02.000Z", 3500), inj("2026-01-01T00:00:02.000Z", 3500, { kind: "agents", name: "agent listing", event: "", agentId: "ag" })], {
+      // main compaction at t=4; a subagent compaction of another agent must not affect the main thread.
+      compactEvents: [ev("2026-01-01T00:00:04.000Z"), ev("2026-01-01T00:00:02.500Z", { isSubagent: true, agentId: "other" })],
+    });
+    const r = buildContextTax([s]);
+    // main: one later turn (t=3) before the compaction, not three; subagent "ag" is unaffected by the main compaction.
+    expect(r.sources.find((x) => x.kind === "hook")!.cost).toBeCloseTo((tokens / 1e6) * (p.cacheWrite5m + 1 * p.cacheRead), 9);
+    expect(r.sources.find((x) => x.kind === "agents")!.cost).toBeCloseTo((tokens / 1e6) * (p.cacheWrite5m + 1 * p.cacheRead), 9);
+    // re-sent after the compaction: priced as a fresh write read on the later turns
+    const s2 = session("s1", turns, [inj("2026-01-01T00:00:02.000Z", 3500), inj("2026-01-01T00:00:04.500Z", 3500)], { compactEvents: [ev("2026-01-01T00:00:04.000Z")] });
+    expect(buildContextTax([s2]).totalCost).toBeCloseTo((tokens / 1e6) * (2 * p.cacheWrite5m + (1 + 2) * p.cacheRead), 9);
+  });
+
   test("includes skill listing and instruction loads; folds by kind; filters", () => {
     const s = session("s1", [turn("2026-01-01T00:00:01.000Z"), turn("2026-01-01T00:00:03.000Z")], [inj("2026-01-01T00:00:00.000Z", 700, { kind: "skills", name: "skill listing", event: "" })], {
       instructionLoads: [

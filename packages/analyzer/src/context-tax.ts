@@ -113,13 +113,27 @@ export function buildContextTax(sessions: Iterable<SessionRecord>, opts: { days?
       perSource.set(`${kind}:${name}${event ? ` (${event})` : ""}`, (perSource.get(`${kind}:${name}${event ? ` (${event})` : ""}`) ?? 0) + cost);
     };
     // Price `tokens` injected at `ts` into a thread, `writes` times written.
-    const price = (thread: string, ts: string, tokens: number, writes = 1) => {
+    // Compaction boundaries per thread: a compaction replaces the context, so an injection is no longer read after it
+    // (if Claude Code re-sent it, that is a separate injection record).
+    const bounds = new Map<string, number[]>();
+    for (const ev of s.meta.compactEvents ?? []) {
+      const k = ev.isSubagent ? `a:${ev.agentId ?? ""}` : "main";
+      const ms = Date.parse(ev.timestamp);
+      if (!Number.isFinite(ms)) continue;
+      let b = bounds.get(k); if (!b) { b = []; bounds.set(k, b); }
+      b.push(ms);
+    }
+    for (const b of bounds.values()) b.sort((x, y) => x - y);
+    const price = (thread: string, ts: string, tokens: number, writes = 1, bounded = true) => {
       const arr = threads.get(thread), tm = times.get(thread);
       const at = Date.parse(ts);
       let later = 0, model = topModel;
       if (arr && tm && Number.isFinite(at)) {
         const i = upperBound(tm, at);
-        later = arr.length - i;
+        let end = arr.length;
+        const nextB = bounded ? bounds.get(thread)?.find((b) => b > at) : undefined;
+        if (nextB !== undefined) end = Math.max(i, upperBound(tm, nextB));
+        later = end - i;
         model = arr[i]?.model ?? model;
       } else if (arr) later = arr.length;
       const p = getModelPricing(model);
@@ -137,7 +151,7 @@ export function buildContextTax(sessions: Iterable<SessionRecord>, opts: { days?
     }
     for (const il of s.meta.instructionLoads ?? []) {
       if (il.isSubagent) continue;
-      add("instructions", il.kind, il.trigger, il.tokens * il.count, price("main", il.ts, il.tokens, il.count), il.count);
+      add("instructions", il.kind, il.trigger, il.tokens * il.count, price("main", il.ts, il.tokens, il.count, false), il.count);
     }
     if (sTokens <= 0) continue;
     totalTokens += sTokens; totalCost += sCost;
