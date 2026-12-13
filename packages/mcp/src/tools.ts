@@ -3,7 +3,7 @@ import { join } from "path";
 import { homedir } from "os";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
-import { analyze, formatCost, simulateCost, isKnownModel, getActiveSessions, getLiveSessionView, readStatsCache, buildLongTermHistory, buildEfficiencyInsights, buildPermissionModeStats, buildCompactionQuality, buildCostReconciliation, buildSubagentAnalytics, buildSkillAnalytics, buildContextTax, buildArtifactAnalytics, buildBackgroundAnalytics, buildCodeChurn, buildHumanEdits, readFileHistoryStats, buildApiRequestStats, searchPrompts, buildInstructionLoadAnalytics, readProjectMemory, resolveClaudeProjectsDir, getProjectName } from "@claude-analyzer/analyzer";
+import { analyze, formatCost, simulateCost, isKnownModel, getActiveSessions, getLiveSessionView, readStatsCache, buildLongTermHistory, buildEfficiencyInsights, buildPermissionModeStats, buildCompactionQuality, buildCostReconciliation, buildSubagentAnalytics, buildSkillAnalytics, buildContextTax, buildArtifactAnalytics, buildBackgroundAnalytics, buildCodeChurn, buildHumanEdits, readFileHistoryStats, buildApiRequestStats, searchPrompts, buildInstructionLoadAnalytics, buildRecommendations, clipSessions, readProjectMemory, resolveClaudeProjectsDir, getProjectName } from "@claude-analyzer/analyzer";
 import type { AnalysisResult } from "@claude-analyzer/analyzer";
 
 let cachedResult: AnalysisResult | null = null;
@@ -1821,6 +1821,36 @@ export function registerTools(server: McpServer): void {
         ...(a.mismatches.length ? [``, `Requested -> actual model:`, ...list(a.mismatches.map((r) => [r.pair, r.requests]))] : []),
         ``, `Note: requests are not joinable to turns by id (api-request ids differ from requestId); the model comparison pairs each request with the next new response in the same file.`,
       ];
+      return { content: [{ type: "text", text: lines.join("\n") }] };
+    }
+  );
+
+  server.registerTool(
+    "get_recommendations",
+    {
+      description:
+        "Ranked, dollar-quantified recommendations to cut spend: routine subagents on a cheaper model, unused skills/MCP servers, heavy hook injections, CLAUDE.md size, idle compactions, cache-miss and thinking-drop causes, and very long sessions. " +
+        "Each has an estimated monthly saving (extrapolated from the window to 30 days), a confidence level, small evidence numbers and its stated assumption.",
+      inputSchema: {
+        project: z.string().optional().describe("Project name/path substring to filter. Omit for all projects."),
+        days: z.number().optional().default(0).describe("Lookback window in days (default 0 = all time). Savings are extrapolated from this window."),
+        limit: z.number().optional().default(10).describe("Max recommendations to return (default 10)."),
+      },
+    },
+    async (input) => {
+      const result = await getResult();
+      const sessions = clipSessions(result.sessions.values(), { days: input.days, project: input.project });
+      const recs = buildRecommendations(sessions, { days: input.days, subagents: result.subagents, limit: input.limit });
+      if (recs.length === 0) return { content: [{ type: "text", text: "No recommendations: no signal above the minimum estimated saving in this window." }] };
+      const total = recs.reduce((a, r) => a + r.estMonthlySavings, 0);
+      const ev = (e: { label: string; value: number; unit: string }) =>
+        `${e.label} ${e.unit === "usd" ? formatCost(e.value) : e.unit === "tokens" ? fmtTokens(e.value) : e.unit === "pct" ? fmtPct(e.value) : Math.round(e.value)}`;
+      const lines = [`Recommendations: ${recs.length}, est. savings ~${formatCost(total)}/month (overlaps possible).`, ""];
+      recs.forEach((r, i) => {
+        lines.push(`${i + 1}. [${r.category}, ${r.confidence} confidence] ${r.title} - save ~${formatCost(r.estMonthlySavings)}/mo`);
+        lines.push(`   ${r.detail}`);
+        lines.push(`   Evidence: ${r.evidence.map(ev).join(" · ")}  (${r.href})`);
+      });
       return { content: [{ type: "text", text: lines.join("\n") }] };
     }
   );

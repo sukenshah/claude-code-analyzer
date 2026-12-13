@@ -20,7 +20,7 @@ Local app to inspect Claude Code JSONL session logs for token usage and cost per
 
 ```
 packages/analyzer/   Core JSONL parser + SQLite cache (~/.claude-analyzer/cache.db) + analytics builders  (see its CLAUDE.md)
-packages/mcp/        MCP server (24 tools, stdio transport)                                             (see its CLAUDE.md)
+packages/mcp/        MCP server (25 tools, stdio transport)                                             (see its CLAUDE.md)
 next-app/            Next.js app — API routes + React UI (localhost:3737)                              (see its CLAUDE.md)
 scripts/demo/        Synthetic Claude Code data generator + runner (npm run demo)
 docs/                ROADMAP, DESIGN_SYSTEM, GLOSSARY, UX_AUDIT, EFFICIENCY_MAP
@@ -60,7 +60,7 @@ To use from another project, add to their `.mcp.json`:
 }
 ```
 
-### Available MCP tools (23, defined in `packages/mcp/src/tools.ts`)
+### Available MCP tools (25, defined in `packages/mcp/src/tools.ts`)
 - `get_usage_summary` — total tokens + cost, filterable by project and days
 - `get_project_breakdown` — all projects ranked by cost/tokens/sessions
 - `get_session_list` — sessions for a project
@@ -84,6 +84,7 @@ To use from another project, add to their `.mcp.json`:
 - `get_long_term_history` — daily/monthly token history from stats cache merged with JSONL days
 - `get_code_churn` — per-file edits, prompts, snapshot versions, reverts; thrash files
 - `get_api_request_stats` — api-request shape/routing, request-size proxies, requested-vs-actual model mismatches
+- `get_recommendations` — ranked dollar-quantified savings actions (subagent model, unused skills/MCP, hooks, CLAUDE.md, idle compactions, cache misses, long sessions) with confidence and assumptions
 - `refresh_cache` — re-scan JSONL files
 
 Adding a tool: see `packages/mcp/CLAUDE.md`; also update this list and README.

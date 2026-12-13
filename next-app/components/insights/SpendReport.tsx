@@ -1,7 +1,7 @@
 "use client";
 
 import { Card, EmptyState, Grid, KpiCard, KpiRow, PageHeader, Tabs, useActiveTab, type TabDef } from "@/components/ui";
-import type { CostReconciliation as Reconciliation, SkillAnalytics as Skills, ArtifactAnalytics as Artifacts } from "@claude-analyzer/analyzer";
+import type { Recommendation, CostReconciliation as Reconciliation, SkillAnalytics as Skills, ArtifactAnalytics as Artifacts } from "@claude-analyzer/analyzer";
 import type { GlobalSummary } from "@/lib/types";
 import { withFilters } from "@/hooks/useFilters";
 import { useApi } from "@/hooks/useRefresh";
@@ -25,8 +25,10 @@ import { CacheMissWaste } from "./CacheMissWaste";
 import { ThinkingDrops } from "./ThinkingDrops";
 import { EphemeralTtl } from "./EphemeralTtl";
 import { ModelSwitching } from "./ModelSwitching";
+import { Recommendations } from "./Recommendations";
 
 const TABS: TabDef[] = [
+  { id: "recommendations", label: "Recommendations" },
   { id: "overview", label: "Overview" },
   { id: "prompts", label: "Prompts" },
   { id: "cache", label: "Cache economics" },
@@ -43,6 +45,7 @@ export function SpendReport() {
   const recon = useApi<Reconciliation>("/api/reconciliation");
   const skills = useApi<Skills>(withFilters("/api/skills", f.query));
   const artifacts = useApi<Artifacts>("/api/artifacts");
+  const recs = useApi<Recommendation[]>(withFilters("/api/recommendations", f.query));
   const { sessions, error: sessErr } = useAllSessions({ days: f.days, project: f.project });
 
   const total = eff ? eff.subagentShare.mainCost + eff.subagentShare.subagentCost : null;
@@ -53,6 +56,19 @@ export function SpendReport() {
     <>
       <PageHeader title="Spend" subtitle="Models, prompts, cache economics, reconciliation and skills. Some cards cover all time." />
       <Tabs tabs={TABS} aria-label="Spend sections" />
+
+      {tab === "recommendations" && (
+        <>
+          <KpiRow>
+            <KpiCard label="Est. monthly savings" value={kv(recs.data, (d) => fmtCost(d.reduce((a, r) => a + r.estMonthlySavings, 0)), recs.error)} tone="ok" sub="Sum of all items; estimates overlap" />
+            <KpiCard label="Recommendations" value={kv(recs.data, (d) => d.length.toLocaleString(), recs.error)} sub={ks(recs.data, (d) => `${d.filter((r) => r.confidence !== "low").length} medium or high confidence`)} />
+            <KpiCard label="Top opportunity" value={kv(recs.data, (d) => (d[0] ? fmtCost(d[0].estMonthlySavings) : "n/a"), recs.error)} sub={ks(recs.data, (d) => d[0]?.title ?? "Nothing above threshold")} />
+          </KpiRow>
+          <Grid>
+            <Recommendations data={recs.data} error={recs.error} query={f.query} />
+          </Grid>
+        </>
+      )}
 
       {tab === "overview" && (
         <>

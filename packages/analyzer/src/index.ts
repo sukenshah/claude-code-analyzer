@@ -222,3 +222,5 @@ async function analyzeInner(forceRefresh: boolean): Promise<AnalysisResult> {
 }
 export { buildContextTax } from "./context-tax.js";
 export type { ContextTax, ContextTaxSource, ContextTaxSession, ContextTaxKind, ContextTaxKindRow } from "./context-tax.js";
+export { buildRecommendations } from "./recommendations.js";
+export type { Recommendation, RecommendationOpts, RecommendationCategory, RecommendationConfidence, RecommendationEvidence } from "./recommendations.js";

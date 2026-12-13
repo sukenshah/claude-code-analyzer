@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useEffect, useMemo, useState } from "react";
-import type { ContextTax, CostReconciliation, SessionReconciliation, SkillAnalytics, EfficiencyInsights, CodeChurn, CompactionQuality } from "@claude-analyzer/analyzer";
+import type { Recommendation, ContextTax, CostReconciliation, SessionReconciliation, SkillAnalytics, EfficiencyInsights, CodeChurn, CompactionQuality } from "@claude-analyzer/analyzer";
 import type { ActiveSession, GlobalSummary, SessionSummary } from "@/lib/types";
 import { fmtCost } from "@/lib/api";
 import { useFilters, withFilters } from "@/hooks/useFilters";
@@ -58,7 +58,7 @@ function scopedDrift(recon: CostReconciliation | null, ids: Set<string> | null) 
   return { rows, computed, reported, delta, pct, top, threshold: recon.driftThresholdPct };
 }
 
-interface Finding { tone: "bad" | "warn" | "neutral"; title: string; body: string; href: string }
+interface Finding { tone: "bad" | "warn" | "neutral"; title: string; body: string; href: string; saving?: number }
 
 function buildFindings(args: {
   drift: ReturnType<typeof scopedDrift>;
@@ -67,6 +67,7 @@ function buildFindings(args: {
   tax: ContextTax | null;
   eff: Efficiency | null;
   compaction: CompactionQuality | null;
+  recs: Recommendation[] | null;
 }): Finding[] {
   const out: Finding[] = [];
   const { drift, sessions, skills, tax, eff, compaction } = args;
@@ -120,7 +121,8 @@ function buildFindings(args: {
     out.push({ tone: "neutral", title: `${fmtCost(eff.cacheMiss.estWastedCost)} lost to cache misses`, body: `${eff.cacheMiss.turnsAffected} turns re-wrote cached context`, href: "/spend?tab=cache" });
   }
   const rank = { bad: 0, warn: 1, neutral: 2 };
-  return out.sort((a, b) => rank[a.tone] - rank[b.tone]).slice(0, 5);
+  const top = (args.recs ?? []).slice(0, 3).map((r): Finding => ({ tone: "neutral", title: r.title, body: r.detail.split(". ")[0]!.replace(/\.$/, ""), href: r.href, saving: r.estMonthlySavings }));
+  return [...top, ...out.sort((a, b) => rank[a.tone] - rank[b.tone])].slice(0, 5);
 }
 
 export function Overview() {
@@ -132,6 +134,7 @@ export function Overview() {
   const skills = useApi<SkillAnalytics>(withFilters("/api/skills", f.query));
   const tax = useApi<ContextTax>(withFilters("/api/context-tax", f.query));
   const compaction = useApi<CompactionResponse>("/api/compaction");
+  const recs = useApi<Recommendation[]>(withFilters("/api/recommendations", f.query));
   const live = useActiveSessions();
   const { sessions, error: sessionsError } = useAllSessions({ days: f.days, project: f.project });
 
@@ -176,8 +179,8 @@ export function Overview() {
   }, [summary.data, f.days]);
 
   const findings = useMemo(
-    () => (sessions ? buildFindings({ drift, sessions, skills: skills.data, tax: tax.data, eff: eff.data, compaction: compaction.data?.quality ?? null }) : null),
-    [drift, sessions, skills.data, tax.data, eff.data, compaction.data],
+    () => (sessions ? buildFindings({ drift, sessions, skills: skills.data, tax: tax.data, eff: eff.data, compaction: compaction.data?.quality ?? null, recs: recs.data }) : null),
+    [drift, sessions, skills.data, tax.data, eff.data, compaction.data, recs.data],
   );
 
   const rangeLabel = f.days ? `Last ${f.days} days` : summary.data?.dailyStats.length
@@ -232,7 +235,7 @@ export function Overview() {
         <KpiCard
           label={plan.isSubscription ? "API-equivalent spend" : "Total spend"}
           value={kpis ? fmtUsd(kpis.spend) : <Skeleton width={140} height={30} />}
-          href="/spend"
+          href="/spend?tab=overview"
           sub={drift && drift.reported > 0
             ? <>Reported {fmtUsd(drift.reported)} · <span className={driftTone === "warn" ? s.toneWarn : undefined}>{signed(drift.pct)} drift</span></>
             : recon.loading ? <Skeleton width={160} /> : "No Claude Code cost reports to compare"}
@@ -316,7 +319,7 @@ export function Overview() {
               <div className={s.findings}>
                 {findings.map((x) => (
                   <Link key={x.title} href={x.href} className={[s.finding, x.tone !== "neutral" && s[x.tone]].filter(Boolean).join(" ")}>
-                    <div className={s.findingTitle}>{x.title}</div>
+                    <div className={s.findingTitle}>{x.title}{x.saving !== undefined && <> <Badge tone="good">Save ~{fmtCost(x.saving)}/mo</Badge></>}</div>
                     <div className={s.findingBody}>{x.body}</div>
                   </Link>
                 ))}
