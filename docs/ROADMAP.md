@@ -21,7 +21,7 @@ text, or memory content.
 | 1.1 | Cost reconciliation vs Claude Code's own figures | done | JSONL `cost-state` |
 | 1.2 | Memory explorer | done | `projects/<key>/memory/*.md`, `MEMORY.md` |
 | 1.3 | Thinking-drop & cache-break forensics | done | JSONL `attachment/thinking_drop` |
-| 1.4 | Subagent analytics | todo | `projects/<key>/<session>/subagents/*.json` |
+| 1.4 | Subagent analytics | done | `projects/<key>/<session>/subagents/*.json` |
 | 1.5 | Latency breakdown | todo | assistant `thinkingDurationMs`, `toolInputStreamMs`; `cost-state` durations |
 
 ### 1.1 Cost reconciliation
@@ -80,6 +80,14 @@ Show Claude Code's self-reported session cost next to our computed cost; flag dr
 - Per agent: `agentType`, `description`, `model` requested vs `pickedEffortModel`,
   `spawnDepth`, `requestShape` (background), `finished`.
 - Cost by agent type, unfinished-agent waste, depth tree, model-routing mismatch.
+- Log:
+  - 2026-12-13: scope cut — spawnDepth is always 1 on real data, so no depth tree.
+  - 2026-12-13: shipped (Sonnet subagent, verified in main thread). `agent-<id>.meta.json` read fresh each
+    analyze (not cached) into `AnalysisResult.subagents`; `buildSubagentAnalytics`; MCP
+    `get_subagent_analytics`; `/api/subagents`; Efficiency page card; session page shows type, requested
+    model and description per subagent.
+  - 2026-12-13: real data — 532 agents, $401.18. general-purpose 522 ($394.95). Requested model always
+    matched the model that ran (0 mismatches). 75 agents ($64.91) have no `finished` flag — unknown, not failed.
 
 ### 1.5 Latency breakdown
 - Thinking time vs tool-input streaming vs tool execution vs API time, per session and global.
@@ -109,6 +117,20 @@ Show Claude Code's self-reported session cost next to our computed cost; flag dr
 | 3.4 | Live sessions from session registry | todo | `~/.claude/sessions/<pid>.json` |
 | 3.5 | Long-term history from stats cache | todo | `~/.claude/stats-cache.json` |
 | 3.6 | Permission-mode timeline | todo | `permission-mode`, `attachment/auto_mode`, `command_permissions` |
+
+---
+
+## Phase 4 — UX redesign
+
+Mockups first, as artifacts (pages to view and comment on), then a UI refresh built from the
+chosen direction. Starts after Phase 3, or earlier if you want new pages built in the new style.
+
+| #   | Feature | Status | Notes |
+|-----|---------|--------|-------|
+| 4.1 | UX audit of the current app | todo | Pages, navigation, information hierarchy, pain points; inventory of report cards added in Phases 1–3 |
+| 4.2 | Mockups of 2–3 design directions | todo | Published as artifacts; covers dashboard, project, session, efficiency |
+| 4.3 | Chosen direction → design system | todo | Tokens (color, type, spacing), components, light/dark, chart style |
+| 4.4 | UI refresh implementation | todo | Incremental, page by page; no data or API changes |
 
 ---
 

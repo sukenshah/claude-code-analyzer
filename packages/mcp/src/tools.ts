@@ -3,7 +3,7 @@ import { join } from "path";
 import { homedir } from "os";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
-import { analyze, formatCost, simulateCost, isKnownModel, getActiveSessions, buildEfficiencyInsights, buildCostReconciliation, readProjectMemory, resolveClaudeProjectsDir, getProjectName } from "@claude-analyzer/analyzer";
+import { analyze, formatCost, simulateCost, isKnownModel, getActiveSessions, buildEfficiencyInsights, buildCostReconciliation, buildSubagentAnalytics, readProjectMemory, resolveClaudeProjectsDir, getProjectName } from "@claude-analyzer/analyzer";
 import type { AnalysisResult } from "@claude-analyzer/analyzer";
 
 let cachedResult: AnalysisResult | null = null;
@@ -1163,6 +1163,56 @@ export function registerTools(server: McpServer): void {
         ``,
         `Note: reported cost includes requests that never appear in the transcript (titles, classifiers,`,
         `side queries), so the reported uncached input and Haiku spend run higher than computed.`,
+      ].join("\n");
+      return { content: [{ type: "text", text }] };
+    }
+  );
+
+  // ── get_subagent_analytics ───────────────────────────────────────────────────
+
+  server.registerTool(
+    "get_subagent_analytics",
+    {
+      description:
+        "Subagent analytics from agent-<id>.meta.json: cost by agent type, requested model vs the model actually used, " +
+        "model mismatches, agents without a finished flag, request shape, and the most expensive agents.",
+      inputSchema: {
+        project: z.string().optional().describe("Project name/path substring to filter. Omit for all projects."),
+        days: z.number().optional().default(0).describe("Lookback window in days by agent last activity (default 0 = all time)."),
+      },
+    },
+    async (input) => {
+      const result = await getResult();
+      const a = buildSubagentAnalytics(result.subagents ?? [], { days: input.days, project: input.project });
+      if (a.total === 0) return { content: [{ type: "text", text: "No subagents found in scope." }] };
+      const typeRows = a.byAgentType.map((t) =>
+        `  ${t.agentType.slice(0, 32).padEnd(32)} ${String(t.count).padStart(5)} agents  ${formatCost(t.cost).padStart(10)}  avg ${formatCost(t.avgCost)}`);
+      const modelRows = a.byRequestedModel.map((m) => {
+        const mix = Object.entries(m.actualModels).sort((x, y) => y[1] - x[1]).map(([k, v]) => `${k} x${v}`).join(", ") || "(no turns)";
+        return `  ${m.requestedModel.padEnd(18)} ${String(m.count).padStart(5)} agents  ${formatCost(m.cost).padStart(10)}  ran on: ${mix}`;
+      });
+      const top = a.topAgents.map((s) =>
+        `  ${s.sessionId.slice(0, 8)}  ${(s.description ?? "(no description)").slice(0, 50).padEnd(50)}  ${s.agentType.slice(0, 20).padEnd(20)} ${(s.requestedModel ?? "-").padEnd(8)} ${formatCost(s.cost)}`);
+      const kv = (o: Record<string, number>) => Object.entries(o).sort((x, y) => y[1] - x[1]).map(([k, v]) => `${k} ${v}`).join(", ") || "(none)";
+      const text = [
+        `Subagent Analytics${input.project ? ` (project: ${input.project})` : ""}${input.days ? ` (last ${input.days}d)` : ""}`,
+        ``,
+        `Subagents:  ${a.total}`,
+        `Total cost: ${formatCost(a.totalCost)}`,
+        ``,
+        `By agent type:`,
+        ...typeRows,
+        ``,
+        `Requested model -> model actually used:`,
+        ...modelRows,
+        ``,
+        `Model mismatches (requested model not among models used): ${a.mismatches.count}  ${formatCost(a.mismatches.cost)}`,
+        `No finished flag (unknown: older version or never finished): ${a.noFinishedFlag.count}  ${formatCost(a.noFinishedFlag.cost)}`,
+        `Request shape: ${kv(a.byShape)}`,
+        `pickedEffortModel: ${kv(a.pickedEffortModel)}`,
+        ``,
+        `Top agents by cost:`,
+        ...top,
       ].join("\n");
       return { content: [{ type: "text", text }] };
     }

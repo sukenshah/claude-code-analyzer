@@ -80,8 +80,30 @@ export interface SessionSummary {
   meta: SessionMeta;
 }
 
+export interface SubagentInfo {
+  sessionId: string;
+  projectKey: string;
+  projectName: string;
+  agentId: string;
+  agentType: string;
+  description: string | null;
+  requestedModel: string | null;
+  pickedEffortModel: string | null;
+  requestShape: string | null;
+  isBuiltIn: boolean | null;
+  finished: boolean | null;
+  actualModels: string[];
+  turns: number;
+  cost: number;
+  tokens: number;
+  firstTimestamp: string | null;
+  lastTimestamp: string | null;
+  modelMismatch: boolean;
+}
+
 export interface SessionDetail extends Omit<SessionSummary, "turnCount"> {
   turns: TurnRecord[];
+  subagents?: SubagentInfo[];
 }
 
 export interface ClaudeMdFile {

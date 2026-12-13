@@ -162,6 +162,7 @@ function makeResult(overrides: Partial<AnalysisResult> = {}): AnalysisResult {
       limitHitCount: 0,
     } satisfies GlobalSummary,
     newFilesScanned: 0,
+    subagents: [],
     ...overrides,
   };
 }
@@ -203,10 +204,10 @@ describe("cutoffDate", () => {
 // ─── Tool registration ────────────────────────────────────────────────────────
 
 describe("registerTools", () => {
-  test("registers exactly 15 tools", () => {
+  test("registers exactly 16 tools", () => {
     const server = new MockServer();
     registerTools(server as unknown as McpServer);
-    expect(server.registered().length).toBe(15);
+    expect(server.registered().length).toBe(16);
   });
 
   test("registers expected tool names, no forecast tool", () => {
@@ -227,6 +228,7 @@ describe("registerTools", () => {
     expect(names).toContain("get_productivity_roi");
     expect(names).toContain("refresh_cache");
     expect(names).toContain("get_cost_reconciliation");
+    expect(names).toContain("get_subagent_analytics");
     expect(names).toContain("get_memory_overview");
     expect(names).not.toContain("get_cost_forecast");
   });
@@ -627,6 +629,40 @@ describe("get_cost_reconciliation", () => {
     expect(text).toContain("claude-sonnet-4-6");
     expect(text).toContain("Drifty");
     expect(text).toContain("-47.2%");
+  });
+});
+
+// ─── get_subagent_analytics ──────────────────────────────────────────────────
+
+describe("get_subagent_analytics", () => {
+  const info = (o: Record<string, unknown>) => ({
+    sessionId: "aaaa0001-1234-5678-abcd-000000000001", projectKey: "-Users-x-git-proj", projectName: "proj",
+    agentId: "agent-1", agentType: "general-purpose", description: "Do a thing", requestedModel: "sonnet",
+    pickedEffortModel: null, requestShape: "background", isBuiltIn: true, finished: true,
+    actualModels: ["claude-sonnet-4-6"], turns: 2, cost: 1, tokens: 100,
+    firstTimestamp: "2024-06-15T10:00:00.000Z", lastTimestamp: "2024-06-15T10:05:00.000Z", modelMismatch: false, ...o,
+  });
+
+  test("empty", async () => {
+    setCachedResult(makeResult());
+    const server = new MockServer();
+    registerTools(server as unknown as McpServer);
+    expect(await server.text("get_subagent_analytics", { days: 0 })).toContain("No subagents");
+  });
+
+  test("totals, mismatch and no-finished-flag", async () => {
+    setCachedResult(makeResult({ subagents: [
+      info({}),
+      info({ agentId: "agent-2", description: "Mismatched", requestedModel: "opus", modelMismatch: true, finished: null, cost: 2 }),
+    ] as never }));
+    const server = new MockServer();
+    registerTools(server as unknown as McpServer);
+    const text = await server.text("get_subagent_analytics", { days: 0 });
+    expect(text).toContain("Subagents:  2");
+    expect(text).toContain("general-purpose");
+    expect(text).toContain("mismatches (requested model not among models used): 1");
+    expect(text).toContain("No finished flag");
+    expect(text).toContain("Mismatched");
   });
 });
 

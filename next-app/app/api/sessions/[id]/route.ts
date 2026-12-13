@@ -12,7 +12,7 @@ export async function GET(
     if (!session) {
       return NextResponse.json({ error: "Session not found" }, { status: 404 });
     }
-    return NextResponse.json(session);
+    return NextResponse.json({ ...session, subagents: result.subagents.filter((s) => s.sessionId === id) });
   } catch (e) {
     return NextResponse.json({ error: String(e) }, { status: 500 });
   }

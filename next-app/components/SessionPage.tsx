@@ -4,7 +4,7 @@ import { Fragment, useEffect, useMemo, useState } from "react";
 import { useParams } from "next/navigation";
 import Link from "next/link";
 import { api, fmtCost, fmtTokens } from "@/lib/api";
-import type { SessionDetail, RawMessage, TurnRecord, ToolUse } from "@/lib/types";
+import type { SessionDetail, SubagentInfo, RawMessage, TurnRecord, ToolUse } from "@/lib/types";
 import { TokenBar } from "./TokenBar";
 import { Breadcrumb } from "./Breadcrumb";
 import { usePagination, Pagination } from "./Pagination";
@@ -323,6 +323,7 @@ export function SessionPage() {
             <SubagentSection
               key={agentId}
               agentId={agentId}
+              info={session.subagents?.find((a) => a.agentId === agentId)}
               turns={subagentTurns.filter((t) => t.agentId === agentId)}
               showTurns={showSubagents}
             />
@@ -333,7 +334,7 @@ export function SessionPage() {
   );
 }
 
-function SubagentSection({ agentId, turns, showTurns }: { agentId: string; turns: TurnRecord[]; showTurns: boolean }) {
+function SubagentSection({ agentId, info, turns, showTurns }: { agentId: string; info?: SubagentInfo; turns: TurnRecord[]; showTurns: boolean }) {
   const agentCost = turns.reduce((s, t) => s + t.cost.totalCost, 0);
   const agentTokens = turns.reduce((s, t) => ({
     input_tokens: s.input_tokens + t.usage.input_tokens,
@@ -348,6 +349,13 @@ function SubagentSection({ agentId, turns, showTurns }: { agentId: string; turns
     <div className="subagent-section">
       <div className="subagent-header">
         <code>{agentId}</code>
+        {info && (
+          <span>
+            <span className="badge">{info.agentType}</span>{" "}
+            {info.requestedModel && <>requested <code>{info.requestedModel}</code>{info.modelMismatch ? " (mismatch)" : ""} · </>}
+            {info.description ?? ""}
+          </span>
+        )}
         <span>{turns.length} turns · {fmtCost(agentCost)}</span>
       </div>
       <TokenBar usage={agentTokens} height={16} />

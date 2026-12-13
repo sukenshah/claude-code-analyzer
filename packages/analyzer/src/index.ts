@@ -3,6 +3,8 @@ import { scanProjects, extractProjectPaths } from "./scanner.js";
 import { parseFile } from "./parser.js";
 import { aggregateToSessions, aggregateToProjects, buildGlobalSummary, mergeMeta } from "./aggregator.js";
 import { isFileCached, saveTurns, loadCachedTurns, loadCachedMeta } from "./cache.js";
+import { buildSubagentInfos } from "./subagents.js";
+import type { SubagentInfo } from "./subagents.js";
 import type { TurnRecord, SessionRecord, ProjectRecord, GlobalSummary, SessionMeta } from "./types.js";
 
 export type { TurnRecord, SessionRecord, ProjectRecord, GlobalSummary };
@@ -11,6 +13,8 @@ export { calculateCost, sumUsage, sumCost, formatCost, estimateCacheMissCost, ge
 export type { ModelPricing, CacheSplit } from "./cost.js";
 export { buildEfficiencyInsights } from "./analytics.js";
 export { buildCostReconciliation, addReportedCost } from "./reconcile.js";
+export { buildSubagentInfos, buildSubagentAnalytics, readSubagentMeta, isModelMismatch } from "./subagents.js";
+export type { SubagentInfo, SubagentMetaFile, SubagentAnalytics } from "./subagents.js";
 export { readProjectMemory, parseFrontmatter } from "./memory.js";
 export type { ProjectMemoryReport, MemoryEntry, MemoryIndex, MemoryIndexEntry } from "./memory.js";
 export type { CostReconciliation, ModelReconciliation, SessionReconciliation } from "./reconcile.js";
@@ -100,6 +104,7 @@ export interface AnalysisResult {
   allTurns: TurnRecord[];
   summary: GlobalSummary;
   newFilesScanned: number;
+  subagents: SubagentInfo[];
 }
 
 export async function analyze(forceRefresh = false): Promise<AnalysisResult> {
@@ -134,5 +139,7 @@ export async function analyze(forceRefresh = false): Promise<AnalysisResult> {
   const projects = aggregateToProjects(sessions, projectPaths);
   const summary = buildGlobalSummary(projects, dedupedTurns);
 
-  return { projects, sessions, allTurns: dedupedTurns, summary, newFilesScanned };
+  const subagents = buildSubagentInfos(entries, dedupedTurns);
+
+  return { projects, sessions, allTurns: dedupedTurns, summary, newFilesScanned, subagents };
 }

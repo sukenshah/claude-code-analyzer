@@ -3,6 +3,7 @@
 import { useState, useEffect } from "react";
 import Link from "next/link";
 import { CostReconciliation } from "./CostReconciliation";
+import { SubagentAnalytics } from "./SubagentAnalytics";
 
 interface TemporalBucket {
   label: string;
@@ -230,6 +231,7 @@ export function EfficiencyReport() {
       </div>
 
       <CostReconciliation />
+      <SubagentAnalytics />
 
       {/* Context size */}
       {data.context && data.context.buckets?.some((b) => b.turns > 0) && (

@@ -18,7 +18,7 @@ Local app to inspect Claude Code JSONL session logs for token usage and cost per
 
 ```
 packages/analyzer/   Core JSONL parser + SQLite cache (~/.claude-analyzer/cache.db)
-packages/mcp/        MCP server (15 tools, stdio transport)
+packages/mcp/        MCP server (16 tools, stdio transport)
 next-app/            Next.js app — API routes + React UI (localhost:3737)
 ```
 
@@ -65,6 +65,7 @@ To use from another project, add to their `.mcp.json`:
 - `get_active_sessions` — currently-running sessions (modified within threshold)
 - `get_efficiency_insights` — cache-miss waste, thinking drops & cache rebuilds, subagent cost share, model switching, turn cadence, temporal usage, ephemeral TTL split, hook overhead, queued messages
 - `get_productivity_roi` — $/commit, $/file, $/100 lines, lines/$, $/active-minute, tool reliability, spend by goal category
+- `get_subagent_analytics` — subagent cost by type, requested vs actual model, mismatches, no-finished-flag agents, top agents (reads agent `.meta.json`)
 - `get_cost_reconciliation` — computed cost vs Claude Code's self-reported cost (cost-state), per model and per session drift
 - `get_memory_overview` — auto-memory per project: counts by type, token size, index tokens per session, dead links / unindexed memories
 - `refresh_cache` — re-scan JSONL files
@@ -111,6 +112,7 @@ JSONL files read from `~/.claude/projects/`. Cache stored at `~/.claude-analyzer
 - **Session quality**: the composite of success rate, friction, interruptions, outcome/helpfulness distributions, and feature adoption derived from facet + session-meta files.
 - **SessionMeta**: metadata parsed from a session log's headers — AI title, entrypoint, git branch, permission mode, version, MCP tools, tool-call counts, compaction events, limit-hit count.
 - **Spend trend**: daily burn rate with week-over-week change and projected monthly spend.
+- **Subagent analytics**: per-subagent stats joining each `agent-<id>.meta.json` (agentType, description, requested `model`, `pickedEffortModel`, `requestShape`, `finished`) with that agent's turns. *Model mismatch*: a concrete requested model (alias like `sonnet` or full id) not contained in any model the agent actually used (`inherit`/absent never mismatch). *No finished flag*: meta lacks `finished: true` — unknown (older version or never finished), not "failed".
 - **Subagent**: a task-agent spawned within a session (`isSubagent` / `agentId` on turns); its turns roll up to the parent session.
 - **Subagent cost share**: the fraction of a session's (or the global) spend and tokens attributable to subagent turns vs the main thread.
 - **Turn cadence**: the wall-clock gap between consecutive main turns within a session (median / p90), with gaps over 30 minutes excluded as session breaks rather than latency.
