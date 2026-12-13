@@ -148,6 +148,15 @@ chosen direction. Starts after Phase 3, or earlier if you want new pages built i
 
 ---
 
+## Phase 5 — Overhead, human edits, recommendations
+
+| # | Feature | Status | Notes |
+|---|---|---|---|
+| 5.1 | Context tax: fixed per-prompt overhead | todo | Size (chars → tokens) and price the context Claude Code injects besides the user prompt: `hook_additional_context` attachments (per hook/plugin source), `deferred_tools_record`/`deferred_tools_delta` (tool listings), `mcp_instructions_delta` (per MCP server), `agent_listing_delta`, plus existing skill-listing and CLAUDE.md/instruction loads. Per session and per source, cache-write once + cache-read per later turn (same model as skill listing). Answers "which plugin/hook/MCP server costs most per prompt". |
+| 5.2 | Your edits vs Claude's | todo | `edited_text_file` attachments = files the user changed outside Claude mid-session. Count per session/file, join with code churn (files Claude edited then the user touched), time-after-Claude-edit. Signal of correction/touch-up. Store paths only (no file content). |
+| 5.3 | Recommendations with $ impact | todo | Turn findings into ranked actions with estimated savings: subagents on a cheaper model (cross-model simulator on subagent turns), CLAUDE.md / context-tax trims, idle compactions, cache-miss waste causes, never-invoked skills listing cost. Shown in Overview "Needs attention" + a Recommendations section; MCP tool `get_recommendations`. |
+| 5.4 | Explore `data-flow-records` | todo | After 5.1–5.3: understand the record (6.7K lines: `v`, `sessionId`, `records[]`, `snapshot`) and decide if it yields useful insight. |
+
 ## Follow-ups (from shipped items)
 
 | #   | Item | Status | From |
