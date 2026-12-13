@@ -98,16 +98,42 @@ export interface ClaudeMdSummary {
   totalPerSessionCostUsd: number;
 }
 
-export interface MemoryTopicFile {
+export interface MemoryEntry {
   fileName: string;
+  slug: string;
+  name: string;
+  description: string | null;
+  type: string | null;
+  originSessionId: string | null;
+  modified: string;
   sizeBytes: number;
+  estimatedTokens: number;
+  bodyHtml: string;
+  links: string[];
+  deadLinks: string[];
+  linkedFrom: string[];
+  inIndex: boolean;
+}
+
+export interface MemoryIndex {
+  relativePath: string;
+  contentHtml: string;
+  sizeBytes: number;
+  estimatedTokens: number;
+  entries: Array<{ title: string; target: string; hook: string | null; resolved: string | null }>;
 }
 
 export interface ProjectMemory {
   exists: boolean;
-  mainContentHtml: string | null;
-  mainContentIsEmpty: boolean;
-  topicFiles: MemoryTopicFile[];
+  indexes: MemoryIndex[];
+  memories: MemoryEntry[];
+  byType: Record<string, number>;
+  totalTokens: number;
+  issues: {
+    deadLinks: Array<{ from: string; target: string }>;
+    orphans: string[];
+    brokenIndexEntries: Array<{ index: string; target: string }>;
+  };
 }
 
 export interface ProjectSummary {

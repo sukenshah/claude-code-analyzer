@@ -19,7 +19,7 @@ text, or memory content.
 | #   | Feature | Status | Data source |
 |-----|---------|--------|-------------|
 | 1.1 | Cost reconciliation vs Claude Code's own figures | done | JSONL `cost-state` |
-| 1.2 | Memory explorer | todo | `projects/<key>/memory/*.md`, `MEMORY.md` |
+| 1.2 | Memory explorer | done | `projects/<key>/memory/*.md`, `MEMORY.md` |
 | 1.3 | Thinking-drop & cache-break forensics | todo | JSONL `attachment/thinking_drop` |
 | 1.4 | Subagent analytics | todo | `projects/<key>/<session>/subagents/*.json` |
 | 1.5 | Latency breakdown | todo | assistant `thinkingDurationMs`, `toolInputStreamMs`; `cost-state` durations |
@@ -53,6 +53,16 @@ Show Claude Code's self-reported session cost next to our computed cost; flag dr
 - `[[link]]` graph across memories; flag dead links and orphan files not in `MEMORY.md`.
 - Token cost of `MEMORY.md` index loaded per session.
 - Extends existing `/api/projects/[key]/memory` (currently sizes only).
+- Log:
+  - 2026-12-13: shipped. `readProjectMemory` (`packages/analyzer/src/memory.ts`) parses both frontmatter
+    styles (`metadata.type` nested or top-level `type`), both index locations (`<key>/MEMORY.md` older
+    layout, `<key>/memory/MEMORY.md`), `[[links]]` resolved by file slug or frontmatter name. Project page
+    "Auto Memory" card replaced by an explorer: type filters, search, expandable bodies, links in/out,
+    origin-session link, issues list. MCP `get_memory_overview`. Graph is shown as in/out link chips, not a
+    drawn graph (YAGNI until asked). UI checked by HTTP only.
+  - 2026-12-13: real data — 49 memories across 6 projects; types seen beyond the documented four:
+    `learning`, `mistake`. No dead links. earth-maps-portal has two index files that disagree
+    (3 vs 6 entries). Index links to source files (not memories) are ignored, not flagged.
 
 ### 1.3 Thinking-drop & cache-break forensics
 - `thinking_drop`: `newlyDropped.reason` (e.g. `prefix_mismatch`), `blockCount`,

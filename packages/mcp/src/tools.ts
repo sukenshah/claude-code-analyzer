@@ -3,7 +3,7 @@ import { join } from "path";
 import { homedir } from "os";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
-import { analyze, formatCost, simulateCost, isKnownModel, getActiveSessions, buildEfficiencyInsights, buildCostReconciliation } from "@claude-analyzer/analyzer";
+import { analyze, formatCost, simulateCost, isKnownModel, getActiveSessions, buildEfficiencyInsights, buildCostReconciliation, readProjectMemory, resolveClaudeProjectsDir, getProjectName } from "@claude-analyzer/analyzer";
 import type { AnalysisResult } from "@claude-analyzer/analyzer";
 
 let cachedResult: AnalysisResult | null = null;
@@ -1151,6 +1151,61 @@ export function registerTools(server: McpServer): void {
         `side queries), so the reported uncached input and Haiku spend run higher than computed.`,
       ].join("\n");
       return { content: [{ type: "text", text }] };
+    }
+  );
+
+  // ── get_memory_overview ──────────────────────────────────────────────────────
+
+  server.registerTool(
+    "get_memory_overview",
+    {
+      description:
+        "Claude Code auto-memory per project (~/.claude/projects/<key>/memory/): memory counts by type, " +
+        "token size, index (MEMORY.md) tokens loaded every session, and link health — dead [[links]], memories " +
+        "missing from the index, broken index entries. Pass a project to list its memories.",
+      inputSchema: {
+        project: z.string().optional().describe("Project name/path substring. Omit for a summary across all projects."),
+      },
+    },
+    async (input) => {
+      const root = resolveClaudeProjectsDir();
+      if (!root) return { content: [{ type: "text", text: "Claude projects directory not found." }] };
+      let keys: string[] = [];
+      try { keys = readdirSync(root); } catch { /* unreadable */ }
+      if (input.project) keys = keys.filter((k) => k.toLowerCase().includes(input.project!.toLowerCase()));
+      const reports = keys
+        .map((key) => ({ key, r: readProjectMemory(join(root, key)) }))
+        .filter(({ r }) => r.exists && r.memories.length > 0);
+      if (reports.length === 0) {
+        return { content: [{ type: "text", text: input.project ? `No memories found for project matching '${input.project}'.` : "No project has saved memories yet." }] };
+      }
+
+      const plural = (n: number, w: string) => `${n} ${w}${n === 1 ? "" : "s"}`;
+      const lines: string[] = [`Auto Memory${input.project ? ` (project: ${input.project})` : ""}`, ""];
+      for (const { key, r } of reports) {
+        const indexTokens = r.indexes.reduce((a, i) => a + i.estimatedTokens, 0);
+        const types = Object.entries(r.byType).sort((a, b) => b[1] - a[1]).map(([t, n]) => `${t} ${n}`).join(", ");
+        const issues = [
+          r.issues.deadLinks.length && plural(r.issues.deadLinks.length, "dead link"),
+          r.issues.orphans.length && `${r.issues.orphans.length} not indexed`,
+          r.issues.brokenIndexEntries.length && plural(r.issues.brokenIndexEntries.length, "broken index entry"),
+        ].filter(Boolean).join(", ") || "none";
+        lines.push(
+          `${getProjectName(key)} — ${plural(r.memories.length, "memory")} (${types})`,
+          `  ~${fmtTokens(r.totalTokens)} tokens total · index ~${fmtTokens(indexTokens)} tokens loaded per session · issues: ${issues}`,
+        );
+        if (input.project) {
+          lines.push("");
+          for (const m of [...r.memories].sort((a, b) => b.modified.localeCompare(a.modified))) {
+            lines.push(`  [${m.type ?? "untyped"}] ${m.name}${m.inIndex ? "" : " (not indexed)"} — ${m.modified.slice(0, 10)}`);
+            if (m.description) lines.push(`      ${m.description}`);
+          }
+          for (const d of r.issues.deadLinks) lines.push(`  dead link: ${d.from} → [[${d.target}]]`);
+          for (const b of r.issues.brokenIndexEntries) lines.push(`  broken index entry: ${b.index} → ${b.target}`);
+        }
+        lines.push("");
+      }
+      return { content: [{ type: "text", text: lines.join("\n").trimEnd() }] };
     }
   );
 

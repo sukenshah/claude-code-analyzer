@@ -18,7 +18,7 @@ Local app to inspect Claude Code JSONL session logs for token usage and cost per
 
 ```
 packages/analyzer/   Core JSONL parser + SQLite cache (~/.claude-analyzer/cache.db)
-packages/mcp/        MCP server (14 tools, stdio transport)
+packages/mcp/        MCP server (15 tools, stdio transport)
 next-app/            Next.js app — API routes + React UI (localhost:3737)
 ```
 
@@ -66,6 +66,7 @@ To use from another project, add to their `.mcp.json`:
 - `get_efficiency_insights` — cache-miss waste, subagent cost share, model switching, turn cadence, temporal usage, ephemeral TTL split, hook overhead, queued messages
 - `get_productivity_roi` — $/commit, $/file, $/100 lines, lines/$, $/active-minute, tool reliability, spend by goal category
 - `get_cost_reconciliation` — computed cost vs Claude Code's self-reported cost (cost-state), per model and per session drift
+- `get_memory_overview` — auto-memory per project: counts by type, token size, index tokens per session, dead links / unindexed memories
 - `refresh_cache` — re-scan JSONL files
 
 ## Skill
@@ -78,6 +79,7 @@ JSONL files read from `~/.claude/projects/`. Cache stored at `~/.claude-analyzer
 
 ## Glossary
 
+- **Auto memory**: notes Claude Code saves per project in `~/.claude/projects/<key>/memory/*.md` (YAML frontmatter: `name`, `description`, `type` top-level or under `metadata`, optional `originSessionId`), indexed by `MEMORY.md`. The index is loaded into every session; topic files are read on demand. Parsed by `readProjectMemory`.
 - **Cache efficiency**: ratio of cache-read tokens to total input tokens for a session; higher means cheaper per-token cost, driven by prompt caching and CLAUDE.md size.
 - **Cache-miss waste**: dollars lost when tokens that should have hit the prompt cache were re-billed at the cache-write rate instead of the cache-read rate; sourced from per-turn `message.diagnostics.cache_miss_reason` and grouped by invalidation reason (e.g. `tools_changed`).
 - **Cost reconciliation**: comparison of the analyzer's token-priced cost with Claude Code's own `cost-state` figure. `cost-state` is cumulative per process (`startTime`) and resets on resume, so a session's reported cost sums the last record of each segment; turns after the last flush (`coveredThrough`) are the "unreported tail".

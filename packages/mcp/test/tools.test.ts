@@ -203,10 +203,10 @@ describe("cutoffDate", () => {
 // ─── Tool registration ────────────────────────────────────────────────────────
 
 describe("registerTools", () => {
-  test("registers exactly 14 tools", () => {
+  test("registers exactly 15 tools", () => {
     const server = new MockServer();
     registerTools(server as unknown as McpServer);
-    expect(server.registered().length).toBe(14);
+    expect(server.registered().length).toBe(15);
   });
 
   test("registers expected tool names, no forecast tool", () => {
@@ -227,6 +227,7 @@ describe("registerTools", () => {
     expect(names).toContain("get_productivity_roi");
     expect(names).toContain("refresh_cache");
     expect(names).toContain("get_cost_reconciliation");
+    expect(names).toContain("get_memory_overview");
     expect(names).not.toContain("get_cost_forecast");
   });
 });
@@ -628,3 +629,37 @@ describe("get_cost_reconciliation", () => {
     expect(text).toContain("-47.2%");
   });
 });
+
+// ─── get_memory_overview ─────────────────────────────────────────────────────
+
+describe("get_memory_overview", () => {
+  test("lists projects with memory, types, and issues; drills into one project", async () => {
+    const { mkdtempSync, mkdirSync, writeFileSync, rmSync } = await import("fs");
+    const { tmpdir } = await import("os");
+    const { join } = await import("path");
+    const root = mkdtempSync(join(tmpdir(), "mcp-mem-"));
+    const mem = join(root, "-Users-test-git-alpha", "memory");
+    mkdirSync(mem, { recursive: true });
+    writeFileSync(join(mem, "a.md"), "---\nname: a\ndescription: First rule\nmetadata:\n  type: feedback\n---\nSee [[nope]]\n");
+    writeFileSync(join(mem, "MEMORY.md"), "- [A](a.md) — first\n");
+    mkdirSync(join(root, "-Users-test-git-empty"));
+    const prev = process.env.CLAUDE_DATA_DIR;
+    process.env.CLAUDE_DATA_DIR = root;
+    try {
+      const server = new MockServer();
+      registerTools(server as unknown as McpServer);
+      const all = await server.text("get_memory_overview");
+      expect(all).toContain("alpha");
+      expect(all).not.toContain("empty");
+      expect(all).toContain("feedback 1");
+      expect(all).toContain("1 dead link");
+      const one = await server.text("get_memory_overview", { project: "alpha" });
+      expect(one).toContain("First rule");
+      expect(one).toContain("a → [[nope]]");
+    } finally {
+      if (prev === undefined) delete process.env.CLAUDE_DATA_DIR; else process.env.CLAUDE_DATA_DIR = prev;
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+});
+

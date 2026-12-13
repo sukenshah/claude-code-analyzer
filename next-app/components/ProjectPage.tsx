@@ -8,6 +8,7 @@ import type { ProjectDetail, ClaudeMdFile, SessionSummary, ProjectMemory } from 
 import { TokenBar } from "./TokenBar";
 import { Breadcrumb } from "./Breadcrumb";
 import { usePagination, Pagination } from "./Pagination";
+import { MemoryExplorer } from "./MemoryExplorer";
 
 function CollapsibleCard({
   title,
@@ -229,42 +230,9 @@ export function ProjectPage() {
 
 function AutoMemorySection({ memory }: { memory: ProjectMemory | null }) {
   if (!memory || !memory.exists) return null;
-
   return (
     <CollapsibleCard title="Auto Memory">
-      <p className="section-desc">
-        Notes Claude Code wrote automatically for this project, stored at{" "}
-        <code>~/.claude/projects/…/memory/</code>.
-      </p>
-
-      {memory.mainContentHtml ? (
-        <div
-          className="info-page-body"
-          style={{ maxWidth: "none", margin: 0 }}
-          dangerouslySetInnerHTML={{ __html: memory.mainContentHtml }}
-        />
-      ) : memory.mainContentIsEmpty ? (
-        <p className="claude-md-note">MEMORY.md exists but has no content yet.</p>
-      ) : (
-        <p className="claude-md-note">No MEMORY.md found in memory directory.</p>
-      )}
-
-      {memory.topicFiles.length > 0 && (
-        <>
-          <h3 style={{ marginTop: 20, marginBottom: 8, fontSize: 13, fontWeight: 600 }}>Topic Files</h3>
-          <table className="table">
-            <thead><tr><th>File</th><th>Size</th></tr></thead>
-            <tbody>
-              {memory.topicFiles.map(f => (
-                <tr key={f.fileName}>
-                  <td><code>{f.fileName}</code></td>
-                  <td>{(f.sizeBytes / 1024).toFixed(1)} KB</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </>
-      )}
+      <MemoryExplorer memory={memory} />
     </CollapsibleCard>
   );
 }

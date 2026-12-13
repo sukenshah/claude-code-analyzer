@@ -11,6 +11,8 @@ export { calculateCost, sumUsage, sumCost, formatCost, estimateCacheMissCost, ge
 export type { ModelPricing, CacheSplit } from "./cost.js";
 export { buildEfficiencyInsights } from "./analytics.js";
 export { buildCostReconciliation, addReportedCost } from "./reconcile.js";
+export { readProjectMemory, parseFrontmatter } from "./memory.js";
+export type { ProjectMemoryReport, MemoryEntry, MemoryIndex, MemoryIndexEntry } from "./memory.js";
 export type { CostReconciliation, ModelReconciliation, SessionReconciliation } from "./reconcile.js";
 export type {
   EfficiencyInsights, CadenceStats, TemporalBucket, CacheMissReasonRow, ToolReliabilityRow, PermissionDenialRow,

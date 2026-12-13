@@ -4,7 +4,7 @@ import type { ClaudeMdFile, ClaudeMdSummary } from "./types.js";
 
 // Sonnet 4.6 input token rate — used as baseline for per-session cost estimate
 const INPUT_RATE_PER_M = 3.0;
-const CHARS_PER_TOKEN = 3.5;
+export const CHARS_PER_TOKEN = 3.5;
 
 const SKIP_DIRS = new Set(["node_modules", ".git", "dist", ".next", "build", "__pycache__", ".venv", "venv"]);
 
