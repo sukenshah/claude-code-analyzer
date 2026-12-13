@@ -1,5 +1,6 @@
 import { statSync } from "fs";
 import { scanProjects, extractProjectPaths, getProjectName } from "./scanner.js";
+import { resetDiskBudget } from "./artifact-disk.js";
 import { beginScan, setScanProgress, endScan, failScan, getScanProgress } from "./progress.js";
 import { parseFile } from "./parser.js";
 import { aggregateToSessions, aggregateToProjects, buildGlobalSummary, mergeMeta } from "./aggregator.js";
@@ -30,7 +31,8 @@ export type { ApiRequestStats } from "./api-requests.js";
 export { buildArtifactAnalytics } from "./artifacts.js";
 export { searchArtifacts, ARTIFACT_SEARCH_FIELDS } from "./artifact-search.js";
 export type { ArtifactSearchOptions, ArtifactSearchResult, ArtifactSearchHit, ArtifactSnippet, ArtifactSearchField, ArtifactKindFilter, ArtifactRailRow } from "./artifact-search.js";
-export { htmlToText, artifactTextPieces } from "./artifact-text.js";
+export { htmlToText, artifactTextPieces, artifactDiskFiles } from "./artifact-text.js";
+export { readArtifactDiskFile, resetDiskBudget } from "./artifact-disk.js";
 export type { ArtifactTextRow, ArtifactTextPiece, ArtifactTextKind } from "./artifact-text.js";
 export type { ArtifactAnalytics, ArtifactRow, ArtifactSessionRow } from "./artifacts.js";
 export { readPromptHistory, searchPrompts, encodeProjectKey, resolveHistoryFile } from "./history.js";
@@ -171,6 +173,7 @@ const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
 
 export async function analyze(forceRefresh = false): Promise<AnalysisResult> {
   beginScan();
+  resetDiskBudget();
   try {
     return await analyzeInner(forceRefresh);
   } catch (e) {

@@ -8,7 +8,8 @@ import { recordTaskStatus, recordScheduledFire, recordCronCarry } from "./backgr
 import { aggregateInjections, type InjectionOccurrence } from "./injections.js";
 import { EDIT_TOOLS, bashPathTokens, tokenKeys, SHELL_FALLBACK_MS, MAX_CHURN_PROMPTS, MAX_CHURN_EDIT_TS, MAX_HUMAN_EDITS, MAX_EDIT_HISTORY, relPath, absPath, emptyChurn, capChurn } from "./churn.js";
 import { emptyApiRequests, bump, modelDiffers } from "./api-requests.js";
-import { artifactTextPieces, MAX_ARTIFACT_TEXT_ROWS } from "./artifact-text.js";
+import { artifactTextPieces, artifactDiskFiles, MAX_ARTIFACT_TEXT_ROWS } from "./artifact-text.js";
+import { readArtifactDiskFile, diskIndexEnabled, MAX_DISK_BYTES_PER_PARSE } from "./artifact-disk.js";
 import type { ArtifactTextRow, ArtifactTextPiece } from "./artifact-text.js";
 import type { FileChurnEntry, PermissionModeChange, CronTaskMeta, BackgroundTaskMeta, ScheduledFireMeta, ArtifactMeta, TurnRecord, ScanEntry, SessionMeta, LatencyMeta, LatencyPart, CompactEvent, ReportedCost, TimelineEvent, SkillInvocation, SkillMeta, InstructionLoad, ContextInjectionKind, HumanEditEntry } from "./types.js";
 
@@ -399,7 +400,8 @@ export async function parseFile(entry: ScanEntry): Promise<{ turns: TurnRecord[]
   let openCompact: CompactEvent | null = null;
   const skillToolIds = new Set<string>();
   const artifactEntries: ArtifactMeta[] = [];
-  const artifactPending = new Map<string, { action: string; slug?: string; title?: string; url?: string; ts: string; promptId: string | null; texts: ArtifactTextPiece[] }>();
+  const artifactPending = new Map<string, { action: string; slug?: string; title?: string; url?: string; ts: string; promptId: string | null; texts: ArtifactTextPiece[]; diskFiles: Array<{ as: string; path: string }> }>();
+  const diskCandidates: Array<{ slug: string; url?: string; version?: string; ts: string; promptId: string | null; as: string; path: string }> = [];
   const artifactTexts: ArtifactTextRow[] = [];
   const artifactTitles = new Map<string, string>();
   const addArtifact = (slug: string, action: string, ts: string, promptId: string | null, extra: { title?: string; url?: string }) => {
@@ -805,6 +807,7 @@ export async function parseFile(entry: ScanEntry): Promise<{ turns: TurnRecord[]
                   if (artifactTexts.length >= MAX_ARTIFACT_TEXT_ROWS) break;
                   artifactTexts.push({ slug, url: httpsOnly(resUrl), version, ts: parsed.timestamp ?? p.ts, promptId: p.promptId, ...piece });
                 }
+                if (diskCandidates.length < 500) for (const f of p.diskFiles) diskCandidates.push({ slug, url: httpsOnly(resUrl), version, ts: parsed.timestamp ?? p.ts, promptId: p.promptId, ...f });
               }
             }
           }
@@ -888,7 +891,7 @@ export async function parseFile(entry: ScanEntry): Promise<{ turns: TurnRecord[]
           // create_from_type's `slug` names the type, not the artifact: the artifact slug only comes from the result.
           slug: action !== "create" && typeof inp.slug === "string" ? inp.slug : undefined,
           title: typeof inp.title === "string" ? inp.title : undefined,
-          texts: artifactTextPieces(block.name, inp),
+          texts: artifactTextPieces(block.name, inp), diskFiles: artifactDiskFiles(block.name, inp),
         });
       } else if (block.name === "Artifact") {
         const inp = (block as { input?: Record<string, unknown> }).input ?? {};
@@ -1053,5 +1056,19 @@ export async function parseFile(entry: ScanEntry): Promise<{ turns: TurnRecord[]
   meta.timeline = timeline.sort((a, b) => a.ts.localeCompare(b.ts));
   meta.reportedCost = [...costBySegment.values()].reduce<ReportedCost | null>((acc, r) => addReportedCost(acc, r), null);
   lat.toolExecWallMs = unionMs(toolExecIntervals);
+  if (diskCandidates.length && diskIndexEnabled()) {
+    // Published files that still exist locally: read once per path per parse, bounded by byte budgets (see artifact-disk.ts).
+    const budget = { left: MAX_DISK_BYTES_PER_PARSE };
+    const read = new Map<string, Awaited<ReturnType<typeof readArtifactDiskFile>>>();
+    const seenDisk = new Set<string>();
+    for (const c of diskCandidates) {
+      if (artifactTexts.length >= MAX_ARTIFACT_TEXT_ROWS) break;
+      if (!read.has(c.path)) read.set(c.path, await readArtifactDiskFile(c.path, budget));
+      const r = read.get(c.path);
+      // Republishing the same unchanged file adds no new text: keep the first version that carried it.
+      const dk = `${c.slug}\0${c.as}\0${r?.mtime}`;
+      if (r && !seenDisk.has(dk)) artifactTexts.push({ slug: c.slug, url: c.url, version: c.version, ts: c.ts, promptId: c.promptId, kind: "files", field: "content", text: r.text, source: "disk", file: c.as, mtime: r.mtime }), seenDisk.add(dk);
+    }
+  }
   return { turns, meta, artifactTexts };
 }

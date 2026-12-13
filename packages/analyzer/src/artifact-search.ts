@@ -41,6 +41,9 @@ export interface ArtifactSnippet {
   version?: string;
   ts?: string;
   kind?: string;
+  /** Text came from a published file read from disk: its served name, mtime, and whether it changed after the publish. */
+  file?: string;
+  disk?: { mtime: string; newer: boolean };
   sessionId?: string;
   promptId?: string;
 }
@@ -224,7 +227,7 @@ export function searchArtifacts(opts: ArtifactSearchOptions): ArtifactSearchResu
     if (!c) continue;
     if (!rowsSeen.has(c)) { rowsSeen.add(c); c.kinds = new Set(); }
     c.kinds.add(r.kind);
-    if (r.field === "content" && (r.kind === "publish" || r.kind === "edit")) c.hasContent = true;
+    if (r.field === "content" && (r.kind === "publish" || r.kind === "edit" || r.source === "disk")) c.hasContent = true;
     if (r.field === "title" && r.title && (!c.latestTitle || (r.ts ?? "") >= c.latestTitle.ts)) c.latestTitle = { ts: r.ts ?? "", text: r.title };
   }
 
@@ -273,7 +276,7 @@ export function searchArtifacts(opts: ArtifactSearchOptions): ArtifactSearchResu
       if (!r.session_id || !sessionIds.has(r.session_id)) return;
       const c = resolve(r.slug, r.url);
       if (!c || !poolSet.has(c)) return;
-      const sn = makeSnippet(r.text, ranges, { field: r.field === "title" ? "title" : "content", version: r.version ?? undefined, ts: r.ts ?? undefined, kind: r.kind, sessionId: r.session_id, promptId: r.prompt_id ?? undefined });
+      const sn = makeSnippet(r.text, ranges, { field: r.field === "title" ? "title" : "content", version: r.version ?? undefined, ts: r.ts ?? undefined, kind: r.kind, sessionId: r.session_id, promptId: r.prompt_id ?? undefined, ...(r.source === "disk" && r.file_mtime ? { file: r.file ?? undefined, disk: { mtime: r.file_mtime, newer: !!r.ts && r.file_mtime > r.ts } } : null) });
       if (r.field === "title") {
         // The latest title is already scored above; history titles add a smaller boost and one snippet.
         if (!c.snippets.some((x) => x.field === "title" && x.text === sn.text)) { c.score += 6; if (c.snippets.length < MAX_SNIPPETS) c.snippets.push(sn); }

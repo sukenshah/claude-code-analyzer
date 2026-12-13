@@ -33,8 +33,9 @@ const DB_PATH = join(DB_DIR, "cache.db");
 // v20: contextInjections (hook / tool-listing / MCP-instruction / agent-listing sizes) in session meta.
 // v21: humanEdits (edited_text_file paths/times) and FileChurnEntry.editTs in session meta.
 // v22: contextInjections stored as per-(kind,name,event,agent) aggregates with epoch-second timestamps (no 600 cap, deferred_tools_record dropped); humanEdits split into shellCount (Claude's own Bash) vs outsideCount.
+// v24: artifact_text gains source/file/file_mtime (published files indexed from disk).
 // v23: artifact_text (+ FTS5 index artifact_text_fts) alongside the per-file cache: searchable artifact text, replaced per source file.
-const SCHEMA_VERSION = 23;
+const SCHEMA_VERSION = 24;
 
 let db: Database.Database | null = null;
 
@@ -61,7 +62,10 @@ function getDb(): Database.Database {
       prompt_id   TEXT,
       kind        TEXT NOT NULL,
       field       TEXT NOT NULL,
-      text        TEXT NOT NULL
+      text        TEXT NOT NULL,
+      source      TEXT,
+      file        TEXT,
+      file_mtime  TEXT
     );
     CREATE INDEX IF NOT EXISTS idx_artifact_text_file ON artifact_text(source_file);
     CREATE VIRTUAL TABLE IF NOT EXISTS artifact_text_fts USING fts5(text, content='artifact_text', content_rowid='id');
@@ -178,18 +182,27 @@ export function saveTurns(
   `);
 
   const insertText = d.prepare(`
-    INSERT INTO artifact_text (source_file, session_id, slug, url, version, ts, prompt_id, kind, field, text)
-    VALUES (@source_file, @session_id, @slug, @url, @version, @ts, @prompt_id, @kind, @field, @text)
+    INSERT INTO artifact_text (source_file, session_id, slug, url, version, ts, prompt_id, kind, field, text, source, file, file_mtime)
+    VALUES (@source_file, @session_id, @slug, @url, @version, @ts, @prompt_id, @kind, @field, @text, @source, @file, @file_mtime)
   `);
 
   d.transaction(() => {
     // Rows of a re-parsed file are replaced wholesale (the delete trigger keeps the FTS index in step).
+    // Disk-sourced rows whose file can no longer be read (deleted since) are kept: the index outlives the files.
+    const oldDisk = d.prepare("SELECT * FROM artifact_text WHERE source_file = ? AND source = 'disk'").all(filePath) as ArtifactTextDbRow[];
     d.prepare("DELETE FROM artifact_text WHERE source_file = ?").run(filePath);
+    const rowKey = (slug: string, version: string | null | undefined, file: string | null | undefined, ts: string | null | undefined) => `${slug}\0${version ?? ""}\0${file ?? ""}\0${ts ?? ""}`;
+    const fresh = new Set(artifactTexts.filter((r) => r.source === "disk").map((r) => rowKey(r.slug, r.version, r.file, r.ts)));
     for (const r of artifactTexts) {
       insertText.run({
         source_file: filePath, session_id: sessionId, slug: r.slug, url: r.url ?? null, version: r.version ?? null,
         ts: r.ts, prompt_id: r.promptId, kind: r.kind, field: r.field, text: r.text,
+        source: r.source ?? null, file: r.file ?? null, file_mtime: r.mtime ?? null,
       });
+    }
+    for (const o of oldDisk) {
+      if (fresh.has(rowKey(o.slug, o.version, o.file, o.ts))) continue;
+      insertText.run({ source_file: filePath, session_id: o.session_id, slug: o.slug, url: o.url, version: o.version, ts: o.ts, prompt_id: o.prompt_id, kind: o.kind, field: o.field, text: o.text, source: o.source, file: o.file, file_mtime: o.file_mtime });
     }
     insertFile.run({
       path: filePath,
@@ -335,6 +348,7 @@ export function clearCache(): void {
 export interface ArtifactTextDbRow {
   id: number; source_file: string; session_id: string | null; slug: string; url: string | null; version: string | null;
   ts: string | null; prompt_id: string | null; kind: string; field: string; text: string;
+  source: string | null; file: string | null; file_mtime: string | null;
 }
 
 /** FTS5 matches ordered by bm25 (lower = better). `match` must be a valid FTS5 expression. */
@@ -354,7 +368,7 @@ export function iterArtifactText(field: string | null): IterableIterator<Artifac
 
 /** Rows of one kind/field metadata only (no text), used for per-artifact kind/version/content coverage. */
 export function artifactTextMeta(): Array<Omit<ArtifactTextDbRow, "text"> & { len: number; title: string | null }> {
-  return getDb().prepare("SELECT id, source_file, session_id, slug, url, version, ts, prompt_id, kind, field, length(text) AS len, CASE WHEN field = 'title' THEN text END AS title FROM artifact_text").all() as Array<Omit<ArtifactTextDbRow, "text"> & { len: number; title: string | null }>;
+  return getDb().prepare("SELECT id, source_file, session_id, slug, url, version, ts, prompt_id, kind, field, length(text) AS len, source, file, file_mtime, CASE WHEN field = 'title' THEN text END AS title FROM artifact_text").all() as Array<Omit<ArtifactTextDbRow, "text"> & { len: number; title: string | null }>;
 }
 
 export function closeDb(): void {

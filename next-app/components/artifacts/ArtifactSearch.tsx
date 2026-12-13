@@ -14,6 +14,7 @@ interface Snippet {
   field: "title" | "content" | "prompt" | "slug" | "project" | "session";
   text: string; ranges: Array<[number, number]>; clipStart: boolean; clipEnd: boolean;
   version?: string; ts?: string; kind?: string; sessionId?: string; promptId?: string;
+  file?: string; disk?: { mtime: string; newer: boolean };
 }
 interface Hit {
   slug: string; title?: string; url?: string; projectKey: string; projectName: string; projectNames: string[];
@@ -164,7 +165,7 @@ export function ArtifactSearch() {
                   </div>
                   {h.snippets.map((sn, i) => (
                     <div key={i} className={s.snippet}>
-                      <span className={s.field}>{FIELD_LABEL[sn.field]}{sn.version ? ` · ${sn.version}` : ""}{sn.kind && sn.field === "content" ? ` · ${sn.kind}` : ""}</span>
+                      <span className={s.field}>{FIELD_LABEL[sn.field]}{sn.version ? ` · ${sn.version}` : ""}{sn.file ? ` · ${sn.file}` : sn.kind && sn.field === "content" ? ` · ${sn.kind}` : ""}{sn.disk ? (sn.disk.newer ? ` · as on disk ${sn.disk.mtime.slice(0, 10)}` : " · from disk") : ""}</span>
                       <span className={s.snippetText}><Highlighted sn={sn} /></span>
                     </div>
                   ))}
@@ -182,7 +183,7 @@ export function ArtifactSearch() {
           <Rail title="Most expensive" subtitle="cost of producing prompts" rows={data?.mostExpensive} value={(r) => fmtCost(r.cost)} />
           <Card title="Search help">
             <div className={s.help}>
-              Words match as prefixes and all must appear. Title matches rank first. Content is the visible text of published pages and edits; for file-based artifacts only file names are indexed, as the logs do not keep file contents.
+              Words match as prefixes and all must appear. Title matches rank first. Content is the visible text of published pages and edits; for file-based artifacts the file names are indexed, plus the file text when the files still existed on disk at scan time.
               <ul>
                 <li><code>weekly report</code> both words</li>
                 <li><code>dash.*board</code> with Regex on</li>

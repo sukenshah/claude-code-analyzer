@@ -1,5 +1,5 @@
 import { test, describe, expect, beforeAll, afterAll } from "vitest";
-import { mkdtempSync, writeFileSync, rmSync } from "fs";
+import { mkdtempSync, writeFileSync, rmSync, symlinkSync, utimesSync } from "fs";
 import { tmpdir } from "os";
 import { join } from "path";
 import type { ScanEntry, SessionRecord } from "../src/types.js";
@@ -177,5 +177,72 @@ describe("index and search", () => {
     expect(search.searchArtifacts({ q: "walrus", fields: ["content"], sessions: [s1] }).total).toBe(1);
     const ids = cache.artifactTextMeta().filter((r) => r.source_file.endsWith("f-main.jsonl"));
     expect(ids.map((r) => r.kind + r.field).sort()).toEqual(["publishcontent", "publishtitle"]);
+  });
+});
+
+describe("published files indexed from disk", () => {
+  const D1 = "dddddddd-0000-0000-0000-000000000001";
+  test("exists / missing / too large / binary ext / symlink / relative / NUL", async () => {
+    const pub = join(root, "pub");
+    const { mkdirSync } = await import("fs");
+    mkdirSync(pub, { recursive: true });
+    writeFileSync(join(pub, "index.html"), "<html><head><style>.a{}</style></head><body><h1>Narwhal dashboard</h1><script>var hidden=1</script></body></html>");
+    writeFileSync(join(pub, "notes.md"), "# Notes\n\nplankton   census");
+    writeFileSync(join(pub, "big.txt"), "x".repeat(600 * 1024));
+    writeFileSync(join(pub, "logo.png"), "pelican-in-png");
+    writeFileSync(join(pub, "bin.txt"), "abc\0def");
+    writeFileSync(join(pub, "target.txt"), "secret-symlink-target");
+    symlinkSync(join(pub, "target.txt"), join(pub, "link.txt"));
+    const files = ["index.html", "notes.md", "big.txt", "logo.png", "bin.txt", "link.txt", "gone.html"].map((n) => ({ as: n, path: join(pub, n) }));
+    files.push({ as: "rel.md", path: "relative/rel.md" });
+    const p = await parseAndSave([
+      userLine("d1", "2026-01-01T00:00:00.000Z"),
+      toolUse("d", "mcp__claude-artifacts__publish_files", { slug: D1, files }, "2026-01-01T00:00:01.000Z"),
+      result("d", res(D1, "v1"), "2026-01-01T00:00:02.000Z"),
+    ], "f-disk.jsonl", "sessD", "proj-d");
+    const disk = p.artifactTexts.filter((r) => r.source === "disk");
+    expect(disk.map((r) => r.file).sort()).toEqual(["index.html", "notes.md"]);
+    const html = disk.find((r) => r.file === "index.html")!;
+    expect(html.text).toBe("Narwhal dashboard");
+    expect(html.mtime).toMatch(/^\d{4}-/);
+    expect(disk.find((r) => r.file === "notes.md")!.text).toBe("# Notes plankton census");
+    // file names are still indexed
+    expect(p.artifactTexts.filter((r) => !r.source)[0]!.text).toContain("gone.html");
+
+    const sD = session("sessD", "proj-d", p.meta, [["d1", 1]]);
+    const hit = search.searchArtifacts({ q: "narwhal", fields: ["content"], sessions: [sD] });
+    expect(hit.hits[0]!.hasContent).toBe(true);
+    expect(hit.hits[0]!.snippets[0]).toMatchObject({ file: "index.html", disk: { newer: true } });
+    for (const q of ["hidden", "secret-symlink-target", "pelican"]) expect(search.searchArtifacts({ q, sessions: [sD] }).total).toBe(0);
+
+    // mtime older than the publish: not "newer"
+    utimesSync(join(pub, "index.html"), new Date("2025-01-01"), new Date("2025-01-01"));
+    await parseAndSave([
+      userLine("d1", "2026-01-01T00:00:00.000Z"),
+      toolUse("d", "mcp__claude-artifacts__publish_files", { slug: D1, files }, "2026-01-01T00:00:01.000Z"),
+      result("d", res(D1, "v1"), "2026-01-01T00:00:02.000Z"),
+    ], "f-disk.jsonl", "sessD", "proj-d");
+    expect(search.searchArtifacts({ q: "narwhal", fields: ["content"], sessions: [sD] }).hits[0]!.snippets[0]!.disk!.newer).toBe(false);
+
+    // deleting the file and re-parsing keeps the previously indexed text
+    rmSync(join(pub, "index.html"));
+    await parseAndSave([
+      userLine("d1", "2026-01-01T00:00:00.000Z"),
+      toolUse("d", "mcp__claude-artifacts__publish_files", { slug: D1, files }, "2026-01-01T00:00:01.000Z"),
+      result("d", res(D1, "v1"), "2026-01-01T00:00:02.000Z"),
+    ], "f-disk.jsonl", "sessD", "proj-d");
+    expect(search.searchArtifacts({ q: "narwhal", fields: ["content"], sessions: [sD] }).total).toBe(1);
+  });
+
+  test("CLAUDE_ANALYZER_ARTIFACT_DISK=0 disables disk reads", async () => {
+    const f = join(root, "pub", "notes.md");
+    process.env.CLAUDE_ANALYZER_ARTIFACT_DISK = "0";
+    try {
+      const p = await parseAndSave([
+        toolUse("e", "mcp__claude-artifacts__publish_files", { slug: "eeeeeeee-0000-0000-0000-000000000009", files: [{ as: "notes.md", path: f }] }, "2026-01-01T00:00:01.000Z"),
+        result("e", res("eeeeeeee-0000-0000-0000-000000000009", "v1"), "2026-01-01T00:00:02.000Z"),
+      ], "f-off.jsonl", "sessE", "proj-e");
+      expect(p.artifactTexts.some((r) => r.source === "disk")).toBe(false);
+    } finally { delete process.env.CLAUDE_ANALYZER_ARTIFACT_DISK; }
   });
 });

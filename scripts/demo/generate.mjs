@@ -420,6 +420,13 @@ function genSession(S) {
       const t2 = `toolu_${hex(20)}`;
       assistant([{ type: "tool_use", id: t2, name: "mcp__claude-artifacts__edit_version", input: { slug, base_version: "v1", edits: [{ old_text: "Report", new_text: "Weekly report" }, { old_text: "Dashboard refresh", new_text: "Dashboard refresh and anomaly review" }] } }]);
       toolResult(t2, "mcp__claude-artifacts__edit_version", { text: JSON.stringify({ slug, version: "v2", url: `https://artifacts.example.com/artifact/${shortId}` }) });
+      // publish_files pointing at real files on disk (under the demo dir), so artifact search can index their text.
+      const slug2 = uuid(), shortId2 = hex(10), t3 = `toolu_${hex(20)}`;
+      const siteDir = join(dirname(OUT), "artifact-files", `${proj.name}-${S.i}`);
+      write(join("..", "artifact-files", `${proj.name}-${S.i}`, "index.html"), `<!DOCTYPE html><html><body><h1>${proj.name} cost explorer</h1><p>Interactive breakdown of cache reads, subagent share and idle compactions.</p><script>console.log("demo")</script></body></html>`);
+      write(join("..", "artifact-files", `${proj.name}-${S.i}`, "notes.md"), `# ${proj.name} notes\n\nFollow up on thinking-drop rebuilds and the unused skill listing.\n`);
+      assistant([{ type: "tool_use", id: t3, name: "mcp__claude-artifacts__publish_files", input: { slug: slug2, mode: "replace", files: [{ as: "index.html", path: join(siteDir, "index.html") }, { as: "notes.md", path: join(siteDir, "notes.md") }] } }]);
+      toolResult(t3, "mcp__claude-artifacts__publish_files", { text: JSON.stringify({ slug: slug2, version: "v1", url: `https://artifacts.example.com/artifact/${shortId2}` }) });
     }
     if (FEAT.subagents.has(S.i) && p === 0 || (FEAT.subagents.has(S.i) && p === 3 && chance(0.6))) {
       const mism = FEAT.mismatchAgent.has(S.i) && p === 0;

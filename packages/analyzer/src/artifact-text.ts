@@ -17,6 +17,10 @@ export interface ArtifactTextRow extends ArtifactTextPiece {
   version?: string;
   ts: string;
   promptId: string | null;
+  /** "disk": text read from a published file that still exists locally (publish_files); `file` is its served name, `mtime` its modification time. */
+  source?: "disk";
+  file?: string;
+  mtime?: string;
 }
 
 /** Cap on stored text per version (chars). */
@@ -84,6 +88,17 @@ export function artifactTextPieces(toolName: string, input: Record<string, unkno
       if (typeof a === "string" && a) names.push(a);
     }
     if (names.length) out.push({ kind, field: "content", text: cap(names.join("\n")) });
+  }
+  return out;
+}
+
+/** Local files named by a publish_files input (`files[].path` absolute, `files[].as` served name), the only paths ever read from disk. */
+export function artifactDiskFiles(toolName: string, input: Record<string, unknown>): Array<{ as: string; path: string }> {
+  if (toolName !== "mcp__claude-artifacts__publish_files" || !Array.isArray(input.files)) return [];
+  const out: Array<{ as: string; path: string }> = [];
+  for (const f of input.files.slice(0, 100)) {
+    const p = (f as { path?: unknown } | null)?.path, a = (f as { as?: unknown } | null)?.as;
+    if (typeof p === "string" && p.startsWith("/")) out.push({ as: typeof a === "string" && a ? a : p.split("/").pop() ?? p, path: p });
   }
   return out;
 }

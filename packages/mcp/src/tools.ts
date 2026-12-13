@@ -1679,8 +1679,8 @@ export function registerTools(server: McpServer): void {
     {
       description:
         "Search published artifacts (claude-artifacts MCP): title, slug/url, project, session title, the prompts that produced each version, " +
-        "and stored content (visible HTML text of publish_version, new text of edit_version, served file names of publish_files; file " +
-        "contents are not in the logs). Plain text (FTS ranked, title matches boosted) or regex. Empty query lists artifacts newest first. " +
+        "and stored content (visible HTML text of publish_version, new text of edit_version, served file names of publish_files, plus the text of those files " +
+        "when they still existed on disk at scan time). Plain text (FTS ranked, title matches boosted) or regex. Empty query lists artifacts newest first. " +
         "Each hit shows project, versions, cost, session id and match snippets with the version they came from.",
       inputSchema: {
         query: z.string().optional().default("").describe("Text to search for (empty lists all artifacts)."),
@@ -1704,7 +1704,7 @@ export function registerTools(server: McpServer): void {
       const rows = r.hits.flatMap((h) => [
         `  ${h.lastTs.slice(0, 16).replace("T", " ")}  ${h.title ?? h.slug}  [${h.projectName}]  ${h.versions} version${h.versions === 1 ? "" : "s"}  ${formatCost(h.cost)}${h.kinds.length ? `  (${h.kinds.join("/")})` : ""}`,
         `    slug ${h.slug}${h.url ? `  ${h.url}` : ""}  session ${h.primarySessionId}`,
-        ...h.snippets.map((s) => `    ${s.field}${s.version ? ` ${s.version}` : ""}: ${s.clipStart ? "…" : ""}${s.text.replace(/\s+/g, " ")}${s.clipEnd ? "…" : ""}`),
+        ...h.snippets.map((s) => `    ${s.field}${s.version ? ` ${s.version}` : ""}${s.file ? ` ${s.file}${s.disk?.newer ? ` (as on disk ${s.disk.mtime.slice(0, 10)})` : " (disk)"}` : ""}: ${s.clipStart ? "…" : ""}${s.text.replace(/\s+/g, " ")}${s.clipEnd ? "…" : ""}`),
       ]);
       const text = [
         `Artifact search: ${r.total} match${r.total === 1 ? "" : "es"} of ${r.scopeArtifacts} artifacts (${r.withContent} with stored content), showing ${r.hits.length}${r.truncated ? " [regex scan hit the time budget: partial results]" : ""}`,
